@@ -52,10 +52,7 @@ function row(f, index) {
   const actions = [
     ['👁 Xem', '#2563c9', () => run('Đang mở file…', () => show(f, li))],
     ['➕ Thêm', '#0b7a6e', () => { setTarget(f); scrollTo(0, 0); desktop ? snip() : $('cam').click(); }],
-    ['✏️ Tên', '#b45309', () => {
-      const name = prompt('Tên mới', f.name.replace(/\.pdf$/i, ''));
-      if (name?.trim()) run('Đang đổi tên…', async () => { await api('rename', {id: f.id, name: name.trim()}); setTarget(null); await refresh(); say('Đã đổi tên.'); });
-    }],
+    ['✏️ Sửa', '#b45309', () => run('Đang mở file…', () => show(f, li, true))],
     ['🗑 Xóa', '#c0362c', () => {
       if (confirm('Xóa "' + f.name + '"?')) run('Đang xóa…', async () => { await api('delete', {id: f.id}); setTarget(null); await refresh(); say('Đã chuyển vào thùng rác.'); });
     }]
@@ -85,7 +82,7 @@ function setTarget(f) {
 }
 $('cancel').onclick = () => setTarget(null);
 
-async function show(f, li) {
+async function show(f, li, editable) {
   const {data} = await api('get', {id: f.id});
   const doc = await pdfjsLib.getDocument({data: Uint8Array.from(atob(data), c => c.charCodeAt(0)), isEvalSupported: false}).promise;
   document.querySelector('.viewer')?.remove();
@@ -93,14 +90,53 @@ async function show(f, li) {
   const close = Object.assign(document.createElement('button'), {textContent: '✖ Đóng', onclick: () => box.remove()});
   const sheets = Object.assign(document.createElement('div'), {className: 'sheets'});
   box.append(close, sheets);
+  const turns = [];
+  if (editable) {
+    const tools = Object.assign(document.createElement('div'), {className: 'bar'});
+    const rename = Object.assign(document.createElement('button'), {textContent: '🔤 Đổi tên', onclick: () => {
+      const name = prompt('Tên mới', f.name.replace(/\.pdf$/i, ''));
+      if (name?.trim()) run('Đang đổi tên…', async () => { await api('rename', {id: f.id, name: name.trim()}); setTarget(null); await refresh(); say('Đã đổi tên.'); });
+    }});
+    const save = Object.assign(document.createElement('button'), {textContent: '💾 Lưu xoay trang', onclick: () => {
+      if (!turns.some(t => t % 360)) return say('Chưa xoay trang nào.');
+      run('Đang lưu…', async () => {
+        const pdfDoc = await PDFLib.PDFDocument.load(data);
+        pdfDoc.getPages().forEach((p, i) => p.setRotation(PDFLib.degrees((p.getRotation().angle + (turns[i] || 0)) % 360)));
+        await api('save', {id: f.id, data: await pdfDoc.saveAsBase64()});
+        setTarget(null); await refresh(); say('Đã lưu.');
+      });
+    }});
+    rename.style.setProperty('--b', '#2563c9');
+    save.style.setProperty('--b', '#0b7a6e');
+    tools.append(rename, save);
+    box.prepend(tools);
+  }
   li.append(box);
   say('');
   for (let i = 1; i <= doc.numPages; i++) {
     const page = await doc.getPage(i);
-    const viewport = page.getViewport({scale: 1200 / page.getViewport({scale: 1}).width});
-    const canvas = Object.assign(document.createElement('canvas'), {width: viewport.width, height: viewport.height});
+    const canvas = document.createElement('canvas');
+    const render = () => {
+      const rotation = (page.rotate + (turns[i - 1] || 0)) % 360;
+      const scale = 1200 / page.getViewport({scale: 1, rotation}).width;
+      const viewport = page.getViewport({scale, rotation});
+      canvas.width = viewport.width; canvas.height = viewport.height;
+      return page.render({canvasContext: canvas.getContext('2d'), viewport}).promise;
+    };
+    if (editable) {
+      const turn = Object.assign(document.createElement('div'), {className: 'turn'});
+      const button = Object.assign(document.createElement('button'), {textContent: '🔄 Xoay trang ' + i});
+      button.onclick = async () => {
+        button.disabled = true;
+        turns[i - 1] = (turns[i - 1] || 0) + 90;
+        await render();
+        button.disabled = false;
+      };
+      turn.append(button);
+      sheets.append(turn);
+    }
     sheets.append(canvas);
-    await page.render({canvasContext: canvas.getContext('2d'), viewport}).promise;
+    await render();
   }
 }
 
