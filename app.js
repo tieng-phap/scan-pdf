@@ -3,12 +3,16 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = CDN + 'pdf.worker.min.js';
 let password = '', target = null;
 
 async function api(action, body = {}) {
-  const res = await fetch($('url').value.trim(), {
+  const url = (CFG.APPS_SCRIPT_URL || '').trim();
+  if (!url.endsWith('/exec')) throw new Error('Chưa điền URL /exec vào APPS_SCRIPT_URL trong config.js');
+  const res = await fetch(url, {
     method: 'POST',
     headers: {'Content-Type': 'text/plain;charset=utf-8'},
     body: JSON.stringify({action, password, ...body})
   });
-  const out = await res.json();
+  const out = await res.json().catch(() => {
+    throw new Error('Apps Script không trả về dữ liệu. Kiểm tra URL và quyền "Anyone" của bản triển khai');
+  });
   if (!out.ok) throw new Error(out.error);
   return out;
 }
