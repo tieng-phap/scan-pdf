@@ -81,7 +81,7 @@ function setTarget(f) {
   $('target').textContent = f ? 'Đang bổ sung vào: ' + f.name : '';
   $('cancel').hidden = !f;
   $('name').hidden = !!f;
-  $('upload').textContent = f ? 'Lưu trang bổ sung' : 'Lưu PDF lên Drive';
+  $('upload').textContent = f ? '☁️\nLưu thêm' : '☁️\nLưu Drive';
 }
 $('cancel').onclick = () => setTarget(null);
 
@@ -157,7 +157,7 @@ shot.onpointerup = () => {
 };
 $('snipCancel').onclick = () => $('snipper').close();
 if (desktop) {
-  $('shoot').querySelector('span').textContent = '✂️ Cắt màn hình';
+  $('shoot').querySelector('span').textContent = '✂️\nCắt hình';
   $('shoot').onclick = e => { e.preventDefault(); snip(); };
 }
 
