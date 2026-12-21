@@ -17,11 +17,14 @@ canvas{display:block;max-width:100%;margin:8px auto;touch-action:none}
 #pages img{height:110px;border:1px solid var(--accent)}
 [hidden]{display:none!important}
 #files{list-style:none;padding:0}
-#files li{background:var(--card);padding:10px;margin:8px 0;border-radius:8px;overflow-wrap:anywhere}
+#files li{background:color-mix(in srgb,var(--c) 16%,var(--card));border-left:6px solid var(--c);padding:10px;margin:10px 0;border-radius:8px;overflow-wrap:anywhere}
 #files b{display:block}
-#files div{display:flex;gap:4px}
-#files button{padding:8px 2px;font-size:.85rem}
-dialog{width:94%;max-height:90vh;background:var(--bg);color:var(--ink)}
+.bar{display:flex;gap:4px}
+.bar button{flex:1;min-width:0;padding:6px 0;margin:4px 0;font-size:.75rem;white-space:nowrap;border:0;color:#fff;background:var(--b)}
+.sheets{height:60vh;overflow:auto;overscroll-behavior:contain;border:1px solid var(--c);border-radius:8px;background:var(--bg);padding:0 6px}
+.sheets canvas{width:100%;touch-action:auto}
+#shot{max-height:70vh;cursor:crosshair}
+dialog{width:94%;max-width:1100px;background:var(--bg);color:var(--ink)}
 .busy button,.busy .pick{pointer-events:none;opacity:.6}
 </style>
 </head>
@@ -36,7 +39,7 @@ dialog{width:94%;max-height:90vh;background:var(--bg);color:var(--ink)}
 <p id="target"></p>
 <button id="cancel" hidden>Hủy bổ sung</button>
 
-<label class="pick main">Chụp trang<input id="cam" type="file" accept="image/*" capture="environment" hidden></label>
+<label id="shoot" class="pick main"><span>Chụp trang</span><input id="cam" type="file" accept="image/*" capture="environment" hidden></label>
 <label class="pick">Chọn ảnh có sẵn<input id="lib" type="file" accept="image/*" hidden></label>
 
 <section id="editor" hidden>
@@ -62,9 +65,10 @@ dialog{width:94%;max-height:90vh;background:var(--bg);color:var(--ink)}
 
 
 <h2>File đã quét</h2>
+<input id="search" type="search" placeholder="🔍 Tìm tên file">
 <ul id="files"></ul>
 </main>
-<dialog id="viewer"><button id="close">Đóng</button><div id="sheets"></div></dialog>
+<dialog id="snipper"><p>Kéo chuột để chọn vùng cần chụp.</p><button id="snipCancel">Hủy</button><canvas id="shot"></canvas></dialog>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
