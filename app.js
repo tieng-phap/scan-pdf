@@ -123,6 +123,7 @@ async function show(f, li, editable) {
       canvas.width = viewport.width; canvas.height = viewport.height;
       return page.render({canvasContext: canvas.getContext('2d'), viewport}).promise;
     };
+    sheets.append(Object.assign(document.createElement('p'), {textContent: 'Trang ' + i + ' / ' + doc.numPages}));
     if (editable) {
       const turn = Object.assign(document.createElement('div'), {className: 'turn'});
       const button = Object.assign(document.createElement('button'), {textContent: '🔄 Xoay trang ' + i});
@@ -132,7 +133,19 @@ async function show(f, li, editable) {
         await render();
         button.disabled = false;
       };
-      turn.append(button);
+      const remove = Object.assign(document.createElement('button'), {textContent: '🗑 Xóa trang ' + i});
+      remove.onclick = () => {
+        if (doc.numPages < 2) return say('File chỉ còn 1 trang. Hãy dùng nút Xóa trên thẻ file.');
+        if (!confirm('Xóa trang ' + i + ' của "' + f.name + '"?')) return;
+        run('Đang xóa trang…', async () => {
+          const pdfDoc = await PDFLib.PDFDocument.load(data);
+          pdfDoc.getPages().forEach((p, n) => p.setRotation(PDFLib.degrees((p.getRotation().angle + (turns[n] || 0)) % 360)));
+          pdfDoc.removePage(i - 1);
+          await api('save', {id: f.id, data: await pdfDoc.saveAsBase64()});
+          setTarget(null); await refresh(); say('Đã xóa trang ' + i + '.');
+        });
+      };
+      turn.append(button, remove);
       sheets.append(turn);
     }
     sheets.append(canvas);
