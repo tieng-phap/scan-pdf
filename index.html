@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Quét tài liệu</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.2/jspdf.umd.min.js"></script>
+<style>
+:root{color-scheme:light dark;--bg:#e6ebea;--card:#fff;--ink:#14302e;--accent:#0b7a6e}
+@media(prefers-color-scheme:dark){:root{--bg:#10201f;--card:#1a302e;--ink:#e4efed;--accent:#2bb3a3}}
+body{margin:0 auto;max-width:640px;padding:16px 16px calc(24px + env(safe-area-inset-bottom));background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+h1{font-size:1.4rem;margin:0 0 12px}
+button,.pick,input,select{font:inherit;box-sizing:border-box;width:100%;padding:12px;margin:5px 0;border-radius:8px;border:1px solid var(--accent);background:var(--card);color:var(--ink);text-align:center}
+.main{display:block;background:var(--accent);color:#fff}
+canvas{display:block;max-width:100%;margin:8px auto;touch-action:none}
+#pages{display:flex;gap:8px;overflow-x:auto}
+#pages img{height:110px;border:1px solid var(--accent)}
+[hidden]{display:none!important}
+#files{list-style:none;padding:0}
+#files li{background:var(--card);padding:10px;margin:8px 0;border-radius:8px;overflow-wrap:anywhere}
+#files b{display:block}
+#files div{display:flex;gap:4px}
+#files button{padding:8px 2px;font-size:.85rem}
+dialog{width:94%;max-height:90vh;background:var(--bg);color:var(--ink)}
+.busy button,.busy .pick{pointer-events:none;opacity:.6}
+</style>
+</head>
+<body>
+<h1>Quét tài liệu</h1>
+<p id="status" role="status"></p>
+<div id="gate">
+  <input id="url" type="url" placeholder="URL Web app (kết thúc bằng /exec)">
+  <input id="pass" type="password" placeholder="Mật khẩu">
+  <button id="login" class="main">Vào ứng dụng</button>
+</div>
+<main id="app" hidden>
+<p id="target"></p>
+<button id="cancel" hidden>Hủy bổ sung</button>
+
+<label class="pick main">Chụp trang<input id="cam" type="file" accept="image/*" capture="environment" hidden></label>
+<label class="pick">Chọn ảnh có sẵn<input id="lib" type="file" accept="image/*" hidden></label>
+
+<section id="editor" hidden>
+  <p>Kéo 4 chấm vào đúng 4 góc tờ giấy.</p>
+  <canvas id="view"></canvas>
+  <select id="filter">
+    <option value="bw">Đen trắng (văn bản)</option>
+    <option value="gray">Xám</option>
+    <option value="color">Giữ màu</option>
+  </select>
+  <button id="rotate">Xoay 90°</button>
+  <button id="add" class="main">Thêm trang này</button>
+</section>
+
+<div id="pages"></div>
+<small id="count"></small>
+<input id="name" placeholder="Tên file (không bắt buộc)">
+<button id="upload" class="main">Lưu PDF lên Drive</button>
+<button id="download">Tải PDF về máy</button>
+<button id="undo">Xóa trang cuối</button>
+
+
+
+
+<h2>File đã quét</h2>
+<ul id="files"></ul>
+</main>
+<dialog id="viewer"><button id="close">Đóng</button><div id="sheets"></div></dialog>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<script src="config.js"></script>
+<script>
+const CFG = window.SCAN_CONFIG;
+const $ = id => document.getElementById(id);
+const view = $('view'), vx = view.getContext('2d');
+let src = null, pts = [], drag = -1, pages = [];
+const say = t => $('status').textContent = t;
+
+try { $('url').value = localStorage.getItem('scan_url') || ''; } catch (e) {}
+$('url').onchange = () => { try { localStorage.setItem('scan_url', $('url').value.trim()); } catch (e) {} };
+if (CFG.APPS_SCRIPT_URL) { $('url').value = CFG.APPS_SCRIPT_URL; $('url').hidden = true; }
+
+async function load(e) {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  const img = new Image();
+  img.src = URL.createObjectURL(file);
+  try { await img.decode(); } catch (err) { return say('Không đọc được ảnh. Hãy chọn ảnh JPG hoặc PNG.'); }
+  const k = Math.min(1, CFG.MAX_INPUT / Math.max(img.width, img.height));
+  src = document.createElement('canvas');
+  src.width = img.width * k; src.height = img.height * k;
+  src.getContext('2d').drawImage(img, 0, 0, src.width, src.height);
+  URL.revokeObjectURL(img.src);
+  reset();
+}
+$('cam').onchange = $('lib').onchange = load;
+
+function reset() {
+  const w = src.width, h = src.height;
+  pts = [[w*.08,h*.08],[w*.92,h*.08],[w*.92,h*.92],[w*.08,h*.92]];
+  view.width = w; view.height = h;
+  view.style.maxHeight = '65vh';
+  $('editor').hidden = false;
+  draw();
+}
+
+function draw() {
+  vx.drawImage(src, 0, 0);
+  vx.strokeStyle = vx.fillStyle = '#00c2a8';
+  vx.lineWidth = view.width / 150;
+  vx.beginPath();
+  pts.forEach(p => vx.lineTo(...p));
+  vx.closePath(); vx.stroke();
+  pts.forEach(p => { vx.beginPath(); vx.arc(...p, view.width / 35, 0, 7); vx.fill(); });
+}
+
+function pos(e) {
+  const r = view.getBoundingClientRect();
+  return [
+    Math.max(0, Math.min(view.width, (e.clientX - r.left) * view.width / r.width)),
+    Math.max(0, Math.min(view.height, (e.clientY - r.top) * view.height / r.height))
+  ];
+}
+view.onpointerdown = e => {
+  const p = pos(e);
+  const d = pts.map(q => Math.hypot(q[0]-p[0], q[1]-p[1]));
+  drag = d.indexOf(Math.min(...d));
+  view.setPointerCapture(e.pointerId);
+};
+view.onpointermove = e => { if (drag >= 0) { pts[drag] = pos(e); draw(); } };
+view.onpointerup = view.onpointercancel = () => drag = -1;
+
+$('rotate').onclick = () => {
+  const c = document.createElement('canvas');
+  c.width = src.height; c.height = src.width;
+  const x = c.getContext('2d');
+  x.translate(c.width, 0); x.rotate(Math.PI / 2); x.drawImage(src, 0, 0);
+  src = c; reset();
+};
+
+// Giải hệ 8 ẩn để tìm phép biến đổi phối cảnh từ ảnh phẳng về ảnh chụp
+function homography(w, h) {
+  const m = [];
+  [[0,0],[w,0],[w,h],[0,h]].forEach(([u,v], i) => {
+    const [x,y] = pts[i];
+    m.push([u,v,1,0,0,0,-u*x,-v*x,x], [0,0,0,u,v,1,-u*y,-v*y,y]);
+  });
+  for (let c = 0; c < 8; c++) {
+    let p = c;
+    for (let r = c+1; r < 8; r++) if (Math.abs(m[r][c]) > Math.abs(m[p][c])) p = r;
+    [m[c], m[p]] = [m[p], m[c]];
+    for (let r = 0; r < 8; r++) if (r !== c) {
+      const f = m[r][c] / m[c][c];
+      for (let k = c; k < 9; k++) m[r][k] -= f * m[c][k];
+    }
+  }
+  return m.map((r, i) => r[8] / r[i]);
+}
+
+function scan(mode) {
+  const dist = (a,b) => Math.hypot(pts[a][0]-pts[b][0], pts[a][1]-pts[b][1]);
+  let w = Math.max(dist(0,1), dist(3,2)), h = Math.max(dist(0,3), dist(1,2));
+  const k = Math.min(1, CFG.MAX_OUTPUT / Math.max(w, h));
+  w = Math.round(w*k); h = Math.round(h*k);
+  const H = homography(w, h);
+  const s = src.getContext('2d').getImageData(0, 0, src.width, src.height).data;
+  const out = document.createElement('canvas');
+  out.width = w; out.height = h;
+  const ox = out.getContext('2d'), img = ox.createImageData(w, h), d = img.data;
+  for (let v = 0; v < h; v++) for (let u = 0; u < w; u++) {
+    const z = H[6]*u + H[7]*v + 1;
+    const x = Math.max(0, Math.min(src.width-1, Math.round((H[0]*u + H[1]*v + H[2]) / z)));
+    const y = Math.max(0, Math.min(src.height-1, Math.round((H[3]*u + H[4]*v + H[5]) / z)));
+    const i = (v*w + u)*4, j = (y*src.width + x)*4;
+    d[i] = s[j]; d[i+1] = s[j+1]; d[i+2] = s[j+2]; d[i+3] = 255;
+    if (mode !== 'color') d[i] = d[i+1] = d[i+2] = .3*s[j] + .59*s[j+1] + .11*s[j+2];
+  }
+  if (mode === 'bw') threshold(d, w, h);
+  ox.putImageData(img, 0, 0);
+  return out;
+}
+
+// Ngưỡng thích nghi: chịu được bóng đổ, ánh sáng không đều
+function threshold(d, w, h) {
+  const W = w+1, sum = new Float64Array(W*(h+1));
+  for (let y = 0; y < h; y++) {
+    let row = 0;
+    for (let x = 0; x < w; x++) {
+      row += d[(y*w+x)*4];
+      sum[(y+1)*W+x+1] = sum[y*W+x+1] + row;
+    }
+  }
+  const r = Math.max(8, w >> 5);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const a = Math.max(0,x-r), b = Math.min(w,x+r), c = Math.max(0,y-r), e = Math.min(h,y+r);
+    const mean = (sum[e*W+b] - sum[c*W+b] - sum[e*W+a] + sum[c*W+a]) / ((b-a)*(e-c));
+    const i = (y*w+x)*4;
+    d[i] = d[i+1] = d[i+2] = d[i] < mean*CFG.BW_THRESHOLD ? 0 : 255;
+  }
+}
+
+function list() {
+  $('pages').replaceChildren(...pages.map(p => Object.assign(new Image(), {src: p.data, alt: 'Trang đã quét'})));
+  $('count').textContent = pages.length ? pages.length + ' trang' : 'Chưa có trang nào. Hãy chụp trang đầu tiên.';
+}
+list();
+$('add').onclick = () => {
+  const c = scan($('filter').value);
+  pages.push({data: c.toDataURL('image/jpeg', CFG.JPEG_QUALITY), w: c.width, h: c.height});
+  $('editor').hidden = true;
+  list(); say('Đã thêm trang.');
+};
+$('undo').onclick = () => { pages.pop(); list(); };
+
+function pdf() {
+  if (!pages.length) { say('Hãy thêm ít nhất một trang.'); return null; }
+  let doc;
+  pages.forEach((p, i) => {
+    const size = [595, 595 * p.h / p.w], o = p.w > p.h ? 'l' : 'p';
+    if (i) doc.addPage(size, o);
+    else doc = new jspdf.jsPDF({unit: 'pt', format: size, orientation: o});
+    doc.addImage(p.data, 'JPEG', 0, 0, ...size);
+  });
+  return doc;
+}
+const fileName = () => ($('name').value.trim() || 'scan-' + Date.now()) + '.pdf';
+$('download').onclick = () => pdf()?.save(fileName());
+
+</script>
+<script src="app.js"></script>
+</body>
+</html>
