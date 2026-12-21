@@ -26,6 +26,8 @@ canvas{display:block;max-width:100%;margin:8px auto;touch-action:none}
 #shot{max-height:70vh;cursor:crosshair}
 dialog{width:94%;max-width:1100px;background:var(--bg);color:var(--ink)}
 .busy button,.busy .pick{pointer-events:none;opacity:.6}
+.tools{display:flex;gap:6px;margin:8px 0}
+.tools>*{flex:1;min-width:0;margin:0;padding:8px 2px;border:0;border-radius:10px;background:var(--b);color:#fff;font-size:.75rem;line-height:1.5;white-space:pre-line;text-align:center;cursor:pointer}
 </style>
 </head>
 <body>
@@ -33,7 +35,7 @@ dialog{width:94%;max-width:1100px;background:var(--bg);color:var(--ink)}
 <p id="status" role="status"></p>
 <script>
 addEventListener('error', e => document.getElementById('status').textContent =
-  'Lỗi (bản v4): ' + (e.message || 'không tải được ' + (e.target.src || 'tài nguyên')), true);
+  'Lỗi (bản v5): ' + (e.message || 'không tải được ' + (e.target.src || 'tài nguyên')), true);
 </script>
 <div id="gate">
   <input id="pass" type="password" placeholder="Mật khẩu">
@@ -43,8 +45,19 @@ addEventListener('error', e => document.getElementById('status').textContent =
 <p id="target"></p>
 <button id="cancel" hidden>Hủy bổ sung</button>
 
-<label id="shoot" class="pick main"><span>Chụp trang</span><input id="cam" type="file" accept="image/*" capture="environment" hidden></label>
-<label class="pick">Chọn ảnh có sẵn<input id="lib" type="file" accept="image/*" hidden></label>
+
+<div class="tools">
+<label id="shoot" class="pick" style="--b:#0b7a6e"><span>📷
+Chụp</span><input id="cam" type="file" accept="image/*" capture="environment" hidden></label>
+<label class="pick" style="--b:#2563c9">🖼️
+Chọn ảnh<input id="lib" type="file" accept="image/*" hidden></label>
+<button id="upload" style="--b:#8b3fc4">☁️
+Lưu Drive</button>
+<button style="--b:#b45309" id="download">⬇️
+Tải về</button>
+<button style="--b:#c0362c" id="undo">🗑️
+Xóa trang</button>
+</div>
 
 <section id="editor" hidden>
   <p>Kéo 4 chấm vào đúng 4 góc tờ giấy.</p>
@@ -61,9 +74,6 @@ addEventListener('error', e => document.getElementById('status').textContent =
 <div id="pages"></div>
 <small id="count"></small>
 <input id="name" placeholder="Tên file (không bắt buộc)">
-<button id="upload" class="main">Lưu PDF lên Drive</button>
-<button id="download">Tải PDF về máy</button>
-<button id="undo">Xóa trang cuối</button>
 
 
 
@@ -76,7 +86,7 @@ addEventListener('error', e => document.getElementById('status').textContent =
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
-<script src="config.js?v=4"></script>
+<script src="config.js?v=5"></script>
 <script>
 const CFG = window.SCAN_CONFIG;
 const $ = id => document.getElementById(id);
@@ -232,6 +242,6 @@ const fileName = () => ($('name').value.trim() || 'scan-' + Date.now()) + '.pdf'
 $('download').onclick = () => pdf()?.save(fileName());
 
 </script>
-<script src="app.js?v=4"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>
