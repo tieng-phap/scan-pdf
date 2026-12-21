@@ -29,7 +29,6 @@ dialog{width:94%;max-height:90vh;background:var(--bg);color:var(--ink)}
 <h1>Quét tài liệu</h1>
 <p id="status" role="status"></p>
 <div id="gate">
-  <input id="url" type="url" placeholder="URL Web app (kết thúc bằng /exec)">
   <input id="pass" type="password" placeholder="Mật khẩu">
   <button id="login" class="main">Vào ứng dụng</button>
 </div>
@@ -76,10 +75,6 @@ const $ = id => document.getElementById(id);
 const view = $('view'), vx = view.getContext('2d');
 let src = null, pts = [], drag = -1, pages = [];
 const say = t => $('status').textContent = t;
-
-try { $('url').value = localStorage.getItem('scan_url') || ''; } catch (e) {}
-$('url').onchange = () => { try { localStorage.setItem('scan_url', $('url').value.trim()); } catch (e) {} };
-if (CFG.APPS_SCRIPT_URL) { $('url').value = CFG.APPS_SCRIPT_URL; $('url').hidden = true; }
 
 async function load(e) {
   const file = e.target.files[0];
