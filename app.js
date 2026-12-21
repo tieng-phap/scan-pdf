@@ -6,6 +6,7 @@ async function api(action, body = {}) {
   const url = (CFG.APPS_SCRIPT_URL || '').trim();
   if (!url.endsWith('/exec')) throw new Error('Chưa điền URL /exec vào APPS_SCRIPT_URL trong config.js');
   const res = await fetch(url, {
+    signal: AbortSignal.timeout(60000),
     method: 'POST',
     headers: {'Content-Type': 'text/plain;charset=utf-8'},
     body: JSON.stringify({action, password, ...body})
@@ -22,7 +23,12 @@ async function run(message, task) {
   document.body.classList.add('busy');
   say(message);
   try { await task(); }
-  catch (err) { say('Không thực hiện được: ' + err.message); }
+  catch (err) {
+    console.error(err);
+    say(err.name === 'TimeoutError'
+      ? 'Quá 60 giây không nhận được phản hồi. Hãy thử mạng khác hoặc cửa sổ ẩn danh.'
+      : 'Không thực hiện được: ' + err.message);
+  }
   document.body.classList.remove('busy');
 }
 
