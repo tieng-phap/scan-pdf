@@ -35,6 +35,10 @@ dialog{width:94%;max-width:1100px;background:var(--bg);color:var(--ink)}
 #editor .tools{margin:8px 0 0}
 #pages img{cursor:pointer}
 .turn button{width:auto;padding:4px 12px;margin-right:6px}
+#status:not(:empty){position:fixed;z-index:30;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));max-width:420px;margin:auto;padding:14px 16px;border-radius:12px;background:#14302e;color:#fff;text-align:center;box-shadow:0 4px 16px #0006}
+.busy #status:not(:empty){top:40%;bottom:auto}
+.busy #status:not(:empty)::before{content:"";display:inline-block;width:16px;height:16px;margin-right:10px;vertical-align:-3px;border:3px solid #fff5;border-top-color:#fff;border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
 </style>
 </head>
 <body>
@@ -42,7 +46,7 @@ dialog{width:94%;max-width:1100px;background:var(--bg);color:var(--ink)}
 <p id="status" role="status"></p>
 <script>
 addEventListener('error', e => document.getElementById('status').textContent =
-  'Lỗi (bản v8): ' + (e.message || 'không tải được ' + (e.target.src || 'tài nguyên')), true);
+  'Lỗi (bản v9): ' + (e.message || 'không tải được ' + (e.target.src || 'tài nguyên')), true);
 </script>
 <div id="gate">
   <input id="pass" type="password" placeholder="Mật khẩu">
@@ -99,13 +103,19 @@ Hủy</button>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
-<script src="config.js?v=8"></script>
+<script src="config.js?v=9"></script>
 <script>
 const CFG = window.SCAN_CONFIG;
 const $ = id => document.getElementById(id);
 const view = $('view'), vx = view.getContext('2d');
 let src = null, pts = [], drag = -1, pages = [], editing = -1;
-const say = t => $('status').textContent = t;
+let sayTimer;
+// Thông báo tự ẩn sau 6 giây, trừ khi thao tác còn đang chạy
+const say = t => {
+  clearTimeout(sayTimer);
+  $('status').textContent = t;
+  sayTimer = setTimeout(() => { if (!document.body.classList.contains('busy')) $('status').textContent = ''; }, 6000);
+};
 
 async function load(e) {
   const file = e.target.files[0];
@@ -273,6 +283,6 @@ const fileName = () => ($('name').value.trim() || 'scan-' + Date.now()) + '.pdf'
 $('download').onclick = () => pdf()?.save(fileName());
 
 </script>
-<script src="app.js?v=8"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>
