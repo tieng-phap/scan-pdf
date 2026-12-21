@@ -53,6 +53,7 @@ function row(f, index) {
     ['👁 Xem', '#2563c9', () => run('Đang mở file…', () => show(f, li))],
     ['➕ Thêm', '#0b7a6e', () => { setTarget(f); scrollTo(0, 0); desktop ? snip() : $('cam').click(); }],
     ['✏️ Sửa', '#b45309', () => run('Đang mở file…', () => show(f, li, true))],
+    ['📤 Gửi', '#8b3fc4', () => run('Đang chuẩn bị file để gửi…', () => prepareShare(f, li))],
     ['🗑 Xóa', '#c0362c', () => {
       if (confirm('Xóa "' + f.name + '"?')) run('Đang xóa…', async () => { await api('delete', {id: f.id}); setTarget(null); await refresh(); say('Đã chuyển vào thùng rác.'); });
     }]
@@ -64,6 +65,31 @@ function row(f, index) {
   }
   li.append(bar);
   return li;
+}
+
+// Tải file trước, rồi mới chia sẻ: trình duyệt chỉ mở bảng chia sẻ ngay sau một cú bấm
+async function prepareShare(f, li) {
+  const {data} = await api('get', {id: f.id});
+  const file = new File([Uint8Array.from(atob(data), c => c.charCodeAt(0))], f.name, {type: 'application/pdf'});
+  document.querySelector('.share')?.remove();
+  const bar = Object.assign(document.createElement('div'), {className: 'bar share'});
+  const add = (text, color, onclick) => {
+    const button = Object.assign(document.createElement('button'), {textContent: text, onclick});
+    button.style.setProperty('--b', color);
+    bar.append(button);
+  };
+  if (navigator.canShare?.({files: [file]})) add('📤 Chia sẻ ngay', '#8b3fc4', async () => {
+    try { await navigator.share({files: [file]}); bar.remove(); }
+    catch (e) { if (e.name !== 'AbortError') say('Không chia sẻ được. Hãy tải về rồi gửi.'); }
+  });
+  add('⬇️ Tải về', '#b45309', () => {
+    const link = Object.assign(document.createElement('a'), {href: URL.createObjectURL(file), download: f.name});
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+  });
+  add('✖ Đóng', '#c0362c', () => bar.remove());
+  li.append(bar);
+  say('File đã sẵn sàng. Chọn cách gửi ngay dưới thẻ file.');
 }
 
 const plain = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
