@@ -31,6 +31,10 @@ dialog{width:94%;max-width:1100px;background:var(--bg);color:var(--ink)}
 <body>
 <h1>Quét tài liệu</h1>
 <p id="status" role="status"></p>
+<script>
+addEventListener('error', e => document.getElementById('status').textContent =
+  'Lỗi (bản v4): ' + (e.message || 'không tải được ' + (e.target.src || 'tài nguyên')), true);
+</script>
 <div id="gate">
   <input id="pass" type="password" placeholder="Mật khẩu">
   <button id="login" class="main">Vào ứng dụng</button>
@@ -72,7 +76,7 @@ dialog{width:94%;max-width:1100px;background:var(--bg);color:var(--ink)}
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
-<script src="config.js"></script>
+<script src="config.js?v=4"></script>
 <script>
 const CFG = window.SCAN_CONFIG;
 const $ = id => document.getElementById(id);
@@ -228,6 +232,6 @@ const fileName = () => ($('name').value.trim() || 'scan-' + Date.now()) + '.pdf'
 $('download').onclick = () => pdf()?.save(fileName());
 
 </script>
-<script src="app.js"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>
