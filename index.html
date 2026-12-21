@@ -28,6 +28,13 @@ dialog{width:94%;max-width:1100px;background:var(--bg);color:var(--ink)}
 .busy button,.busy .pick{pointer-events:none;opacity:.6}
 .tools{display:flex;gap:6px;margin:8px 0}
 .tools>*{flex:1;min-width:0;margin:0;padding:8px 2px;border:0;border-radius:10px;background:var(--b);color:#fff;font-size:.75rem;line-height:1.5;white-space:pre-line;text-align:center;cursor:pointer}
+#editor{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;background:var(--bg);padding:8px 10px calc(8px + env(safe-area-inset-bottom))}
+#editor p{margin:0 0 6px;text-align:center}
+.stage{flex:1;min-height:0;position:relative}
+.stage canvas{position:absolute;inset:0;margin:auto;max-width:100%;max-height:100%}
+#editor .tools{margin:8px 0 0}
+#pages img{cursor:pointer}
+.turn button{width:auto;padding:4px 12px}
 </style>
 </head>
 <body>
@@ -35,7 +42,7 @@ dialog{width:94%;max-width:1100px;background:var(--bg);color:var(--ink)}
 <p id="status" role="status"></p>
 <script>
 addEventListener('error', e => document.getElementById('status').textContent =
-  'Lỗi (bản v5): ' + (e.message || 'không tải được ' + (e.target.src || 'tài nguyên')), true);
+  'Lỗi (bản v6): ' + (e.message || 'không tải được ' + (e.target.src || 'tài nguyên')), true);
 </script>
 <div id="gate">
   <input id="pass" type="password" placeholder="Mật khẩu">
@@ -61,14 +68,20 @@ Xóa trang</button>
 
 <section id="editor" hidden>
   <p>Kéo 4 chấm vào đúng 4 góc tờ giấy.</p>
-  <canvas id="view"></canvas>
-  <select id="filter">
-    <option value="bw">Đen trắng (văn bản)</option>
-    <option value="gray">Xám</option>
-    <option value="color">Giữ màu</option>
-  </select>
-  <button id="rotate">Xoay 90°</button>
-  <button id="add" class="main">Thêm trang này</button>
+  <div class="stage"><canvas id="view"></canvas></div>
+  <div class="tools">
+    <select id="filter" style="--b:#2563c9">
+      <option value="bw">⚫ Đen trắng</option>
+      <option value="gray">🔘 Xám</option>
+      <option value="color">🎨 Giữ màu</option>
+    </select>
+    <button id="rotate" style="--b:#b45309">🔄
+Xoay 90°</button>
+    <button id="add" style="--b:#0b7a6e">✅
+Thêm trang</button>
+    <button id="quit" style="--b:#c0362c">✖
+Hủy</button>
+  </div>
 </section>
 
 <div id="pages"></div>
@@ -86,12 +99,12 @@ Xóa trang</button>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
-<script src="config.js?v=5"></script>
+<script src="config.js?v=6"></script>
 <script>
 const CFG = window.SCAN_CONFIG;
 const $ = id => document.getElementById(id);
 const view = $('view'), vx = view.getContext('2d');
-let src = null, pts = [], drag = -1, pages = [];
+let src = null, pts = [], drag = -1, pages = [], editing = -1;
 const say = t => $('status').textContent = t;
 
 async function load(e) {
@@ -114,7 +127,8 @@ function reset() {
   const w = src.width, h = src.height;
   pts = [[w*.08,h*.08],[w*.92,h*.08],[w*.92,h*.92],[w*.08,h*.92]];
   view.width = w; view.height = h;
-  view.style.maxHeight = '65vh';
+  editing = -1;
+  $('add').textContent = '✅\nThêm trang';
   $('editor').hidden = false;
   draw();
 }
@@ -145,13 +159,28 @@ view.onpointerdown = e => {
 view.onpointermove = e => { if (drag >= 0) { pts[drag] = pos(e); draw(); } };
 view.onpointerup = view.onpointercancel = () => drag = -1;
 
+// Xoay ảnh và xoay theo cả 4 góc đã chọn
 $('rotate').onclick = () => {
   const c = document.createElement('canvas');
   c.width = src.height; c.height = src.width;
   const x = c.getContext('2d');
   x.translate(c.width, 0); x.rotate(Math.PI / 2); x.drawImage(src, 0, 0);
-  src = c; reset();
+  pts = [3, 0, 1, 2].map(i => [src.height - pts[i][1], pts[i][0]]);
+  src = c; view.width = c.width; view.height = c.height;
+  draw();
 };
+$('quit').onclick = () => $('editor').hidden = true;
+
+function edit(i) {
+  const p = pages[i];
+  src = p.src;
+  reset();
+  editing = i;
+  pts = p.pts.map(q => [...q]);
+  $('filter').value = p.mode;
+  $('add').textContent = '✅\nCập nhật';
+  draw();
+}
 
 // Giải hệ 8 ẩn để tìm phép biến đổi phối cảnh từ ảnh phẳng về ảnh chụp
 function homography(w, h) {
@@ -215,15 +244,17 @@ function threshold(d, w, h) {
 }
 
 function list() {
-  $('pages').replaceChildren(...pages.map(p => Object.assign(new Image(), {src: p.data, alt: 'Trang đã quét'})));
-  $('count').textContent = pages.length ? pages.length + ' trang' : 'Chưa có trang nào. Hãy chụp trang đầu tiên.';
+  $('pages').replaceChildren(...pages.map((p, i) => Object.assign(new Image(), {src: p.data, alt: 'Trang đã quét', title: 'Bấm để sửa', onclick: () => edit(i)})));
+  $('count').textContent = pages.length ? pages.length + ' trang. Bấm vào trang để sửa.' : 'Chưa có trang nào. Hãy chụp trang đầu tiên.';
 }
 list();
 $('add').onclick = () => {
-  const c = scan($('filter').value);
-  pages.push({data: c.toDataURL('image/jpeg', CFG.JPEG_QUALITY), w: c.width, h: c.height});
+  const mode = $('filter').value, c = scan(mode);
+  const page = {data: c.toDataURL('image/jpeg', CFG.JPEG_QUALITY), w: c.width, h: c.height, src, pts: pts.map(q => [...q]), mode};
+  const updated = editing >= 0;
+  if (updated) pages[editing] = page; else pages.push(page);
   $('editor').hidden = true;
-  list(); say('Đã thêm trang.');
+  list(); say(updated ? 'Đã cập nhật trang.' : 'Đã thêm trang.');
 };
 $('undo').onclick = () => { pages.pop(); list(); };
 
@@ -242,6 +273,6 @@ const fileName = () => ($('name').value.trim() || 'scan-' + Date.now()) + '.pdf'
 $('download').onclick = () => pdf()?.save(fileName());
 
 </script>
-<script src="app.js?v=5"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>
