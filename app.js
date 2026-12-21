@@ -30,29 +30,45 @@ async function refresh() {
   const {files} = await api('list');
   $('files').replaceChildren(...files.map(row));
   if (!files.length) $('files').textContent = 'Chưa có file nào.';
+  search();
 }
 
-function row(f) {
+const COLORS = ['#0b7a6e', '#2563c9', '#b45309', '#8b3fc4', '#c2355a'];
+const desktop = matchMedia('(pointer: fine)').matches && !!navigator.mediaDevices?.getDisplayMedia;
+
+function row(f, index) {
   const li = document.createElement('li');
+  li.style.setProperty('--c', COLORS[index % COLORS.length]);
   li.append(Object.assign(document.createElement('b'), {textContent: f.name}),
     new Date(f.date).toLocaleString('vi-VN'));
   const bar = document.createElement('div');
-  const actions = {
-    'Xem': () => run('Đang mở file…', () => show(f)),
-    'Thêm trang': () => { setTarget(f); $('cam').click(); },
-    'Đổi tên': () => {
+  bar.className = 'bar';
+  const actions = [
+    ['👁 Xem', '#2563c9', () => run('Đang mở file…', () => show(f, li))],
+    ['➕ Thêm', '#0b7a6e', () => { setTarget(f); scrollTo(0, 0); desktop ? snip() : $('cam').click(); }],
+    ['✏️ Tên', '#b45309', () => {
       const name = prompt('Tên mới', f.name.replace(/\.pdf$/i, ''));
       if (name?.trim()) run('Đang đổi tên…', async () => { await api('rename', {id: f.id, name: name.trim()}); setTarget(null); await refresh(); say('Đã đổi tên.'); });
-    },
-    'Xóa': () => {
+    }],
+    ['🗑 Xóa', '#c0362c', () => {
       if (confirm('Xóa "' + f.name + '"?')) run('Đang xóa…', async () => { await api('delete', {id: f.id}); setTarget(null); await refresh(); say('Đã chuyển vào thùng rác.'); });
-    }
-  };
-  for (const [text, fn] of Object.entries(actions))
-    bar.append(Object.assign(document.createElement('button'), {textContent: text, onclick: fn}));
+    }]
+  ];
+  for (const [text, color, fn] of actions) {
+    const button = Object.assign(document.createElement('button'), {textContent: text, onclick: fn});
+    button.style.setProperty('--b', color);
+    bar.append(button);
+  }
   li.append(bar);
   return li;
 }
+
+const plain = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
+function search() {
+  for (const li of $('files').querySelectorAll('li'))
+    li.hidden = !plain(li.querySelector('b').textContent).includes(plain($('search').value.trim()));
+}
+$('search').oninput = search;
 
 function setTarget(f) {
   target = f;
@@ -63,21 +79,81 @@ function setTarget(f) {
 }
 $('cancel').onclick = () => setTarget(null);
 
-async function show(f) {
+async function show(f, li) {
   const {data} = await api('get', {id: f.id});
   const doc = await pdfjsLib.getDocument({data: Uint8Array.from(atob(data), c => c.charCodeAt(0)), isEvalSupported: false}).promise;
-  $('sheets').replaceChildren();
-  $('viewer').showModal();
+  document.querySelector('.viewer')?.remove();
+  const box = Object.assign(document.createElement('section'), {className: 'viewer'});
+  const close = Object.assign(document.createElement('button'), {textContent: '✖ Đóng', onclick: () => box.remove()});
+  const sheets = Object.assign(document.createElement('div'), {className: 'sheets'});
+  box.append(close, sheets);
+  li.append(box);
+  say('');
   for (let i = 1; i <= doc.numPages; i++) {
     const page = await doc.getPage(i);
     const viewport = page.getViewport({scale: 1200 / page.getViewport({scale: 1}).width});
     const canvas = Object.assign(document.createElement('canvas'), {width: viewport.width, height: viewport.height});
-    $('sheets').append(canvas);
+    sheets.append(canvas);
     await page.render({canvasContext: canvas.getContext('2d'), viewport}).promise;
   }
-  say('');
 }
-$('close').onclick = () => $('viewer').close();
+
+// Máy tính: chụp màn hình rồi kéo chọn vùng, giống Snipping Tool
+const shot = $('shot'), sx = shot.getContext('2d'), full = document.createElement('canvas');
+let start = null, end = null;
+
+async function snip() {
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getDisplayMedia({video: true});
+    const video = Object.assign(document.createElement('video'), {srcObject: stream, muted: true});
+    await video.play();
+    await new Promise(r => setTimeout(r, 300));
+    full.width = shot.width = video.videoWidth;
+    full.height = shot.height = video.videoHeight;
+    full.getContext('2d').drawImage(video, 0, 0);
+    sx.drawImage(full, 0, 0);
+    $('snipper').showModal();
+  } catch (e) {
+    say('Chưa chụp được màn hình.');
+  } finally {
+    stream?.getTracks().forEach(t => t.stop());
+  }
+}
+
+const at = e => {
+  const r = shot.getBoundingClientRect();
+  return [Math.max(0, Math.min(shot.width, (e.clientX - r.left) * shot.width / r.width)),
+    Math.max(0, Math.min(shot.height, (e.clientY - r.top) * shot.height / r.height))];
+};
+shot.onpointerdown = e => { start = end = at(e); shot.setPointerCapture(e.pointerId); };
+shot.onpointermove = e => {
+  if (!start) return;
+  end = at(e);
+  sx.drawImage(full, 0, 0);
+  sx.strokeStyle = '#ff2d55';
+  sx.lineWidth = shot.width / 400;
+  sx.strokeRect(start[0], start[1], end[0] - start[0], end[1] - start[1]);
+};
+shot.onpointerup = () => {
+  if (!start) return;
+  const x = Math.min(start[0], end[0]), y = Math.min(start[1], end[1]);
+  const w = Math.round(Math.abs(end[0] - start[0])), h = Math.round(Math.abs(end[1] - start[1]));
+  start = null;
+  if (w < 20 || h < 20) return;
+  src = Object.assign(document.createElement('canvas'), {width: w, height: h});
+  src.getContext('2d').drawImage(full, x, y, w, h, 0, 0, w, h);
+  $('snipper').close();
+  reset();
+  pts = [[0, 0], [w, 0], [w, h], [0, h]];
+  $('filter').value = 'color';
+  draw();
+};
+$('snipCancel').onclick = () => $('snipper').close();
+if (desktop) {
+  $('shoot').querySelector('span').textContent = '✂️ Cắt màn hình';
+  $('shoot').onclick = e => { e.preventDefault(); snip(); };
+}
 
 $('upload').onclick = () => {
   const added = pdf();
