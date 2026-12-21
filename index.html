@@ -34,7 +34,7 @@ dialog{width:94%;max-width:1100px;background:var(--bg);color:var(--ink)}
 .stage canvas{position:absolute;inset:0;margin:auto;max-width:100%;max-height:100%}
 #editor .tools{margin:8px 0 0}
 #pages img{cursor:pointer}
-.turn button{width:auto;padding:4px 12px}
+.turn button{width:auto;padding:4px 12px;margin-right:6px}
 </style>
 </head>
 <body>
@@ -42,7 +42,7 @@ dialog{width:94%;max-width:1100px;background:var(--bg);color:var(--ink)}
 <p id="status" role="status"></p>
 <script>
 addEventListener('error', e => document.getElementById('status').textContent =
-  'Lỗi (bản v7): ' + (e.message || 'không tải được ' + (e.target.src || 'tài nguyên')), true);
+  'Lỗi (bản v8): ' + (e.message || 'không tải được ' + (e.target.src || 'tài nguyên')), true);
 </script>
 <div id="gate">
   <input id="pass" type="password" placeholder="Mật khẩu">
@@ -99,7 +99,7 @@ Hủy</button>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
-<script src="config.js?v=7"></script>
+<script src="config.js?v=8"></script>
 <script>
 const CFG = window.SCAN_CONFIG;
 const $ = id => document.getElementById(id);
@@ -273,6 +273,6 @@ const fileName = () => ($('name').value.trim() || 'scan-' + Date.now()) + '.pdf'
 $('download').onclick = () => pdf()?.save(fileName());
 
 </script>
-<script src="app.js?v=7"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>
