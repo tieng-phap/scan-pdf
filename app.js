@@ -196,19 +196,13 @@ let start = null, end = null;
 // Chia sẻ màn hình một lần, mở trang cần lấy, rồi mới bấm chụp
 let stream = null, video = null, float = null;
 const canFloat = 'documentPictureInPicture' in window;
-const ready = document.createElement('dialog');
-const note = document.createElement('p');
 const button = (text, onclick) => Object.assign(document.createElement('button'), {textContent: text, onclick});
-ready.append(note,
-  button(canFloat ? '➕ Mở nút quét nổi' : '⏱ Chụp sau 5 giây', () => {
-    ready.close();
-    if (canFloat) return openFloat();
-    say('Hãy chuyển sang trang cần chụp. Sẽ chụp sau 5 giây…');
-    setTimeout(grab, 5000);
-  }),
-  button('⛔ Ngừng chia sẻ', () => { stopShare(); ready.close(); }),
-  button('Đóng', () => ready.close()));
-document.body.append(ready);
+let floatReady = null; // cập nhật nút nổi khi đã chia sẻ xong
+
+function countdown() {
+  say('Hãy chuyển sang trang cần chụp. Sẽ chụp sau 5 giây…');
+  setTimeout(grab, 5000);
+}
 
 function stopShare() {
   stream?.getTracks().forEach(t => t.stop());
@@ -217,19 +211,18 @@ function stopShare() {
 }
 
 async function snip() {
-  if (stream?.active) return canFloat ? openFloat() : ready.showModal();
+  if (stream?.active) return canFloat ? openFloat() : countdown();
+  // Gọi cả hai ngay trong cú bấm: trình duyệt không cho mở nút nổi nếu đợi chọn màn hình xong
+  const asked = navigator.mediaDevices.getDisplayMedia({
+    video: {displaySurface: 'monitor', width: {ideal: 3840}, height: {ideal: 2160}}
+  });
+  if (canFloat) openFloat();
   try {
-    stream = await navigator.mediaDevices.getDisplayMedia({
-      video: {displaySurface: 'monitor', width: {ideal: 3840}, height: {ideal: 2160}}
-    });
-    stream.getVideoTracks()[0].onended = () => { stream = null; float?.close(); ready.close(); };
+    stream = await asked;
+    stream.getVideoTracks()[0].onended = () => { stream = null; float?.close(); };
     video = Object.assign(document.createElement('video'), {srcObject: stream, muted: true});
     await video.play();
-    const whole = stream.getVideoTracks()[0].getSettings().displaySurface;
-    note.textContent = whole && whole !== 'monitor'
-      ? 'Bạn đang chia sẻ một tab hoặc cửa sổ nên chỉ chụp được trong đó. Muốn chụp mọi trang: bấm Ngừng chia sẻ, rồi chọn "Toàn bộ màn hình".'
-      : 'Đã sẵn sàng. Bấm nút bên dưới, mở trang bạn muốn, rồi bấm +.';
-    ready.showModal();
+    if (canFloat) floatReady?.(); else countdown();
   } catch (e) {
     stopShare();
     say('Chưa chụp được màn hình.');
@@ -261,10 +254,16 @@ async function openFloat() {
   let from = null, area = null, asking = false;
 
   const resize = (w, h) => { try { win.resizeTo(w, h); } catch (e) {} };
+  const hint = () => {
+    if (!stream?.active || !video?.videoWidth) return 'Đang chờ bạn chọn màn hình…';
+    const kind = stream.getVideoTracks()[0].getSettings().displaySurface;
+    return kind && kind !== 'monitor' ? 'Chỉ quét được trong tab/cửa sổ đã chọn. Muốn quét mọi nơi: bấm Dừng rồi chọn Toàn bộ màn hình.'
+      : 'Bấm + để quét, hoặc Win+Shift+S rồi Ctrl+V vào đây.';
+  };
   const idle = message => {
     from = area = null; asking = false; drop.textContent = '✖ Bỏ';
     canvas.hidden = true; save.hidden = drop.hidden = true; plus.hidden = stop.hidden = false;
-    info.textContent = message || 'Mở trang cần quét, rồi bấm +';
+    info.textContent = message || hint();
     resize(...SMALL);
   };
   const keep = () => { addPage(crop(area)); idle('✅ Đã lưu trang ' + pages.length + '. Bấm + để quét tiếp.'); };
@@ -316,9 +315,21 @@ async function openFloat() {
   bar.append(plus, save, drop, stop);
   doc.body.append(bar, info, canvas);
   idle();
+  floatReady = () => { if (canvas.hidden) idle(); };
+  // Dán vùng vừa cắt bằng Win+Shift+S: lưu luôn thành một trang
+  doc.addEventListener('paste', async e => {
+    const file = [...e.clipboardData.files].find(f => f.type.startsWith('image/'));
+    if (!file || !canvas.hidden) return;
+    e.preventDefault();
+    const image = await createImageBitmap(file);
+    full.width = image.width; full.height = image.height;
+    full.getContext('2d').drawImage(image, 0, 0);
+    addPage(crop([0, 0, image.width, image.height]));
+    idle('✅ Đã lưu trang ' + pages.length + '.');
+  });
   // Đóng cửa sổ khi chưa lưu: hỏi lại trong ứng dụng
   win.addEventListener('pagehide', () => {
-    float = null;
+    float = floatReady = null;
     if (area) askLater(crop(area));
   });
 }
@@ -431,6 +442,7 @@ $('upload').onclick = () => {
   });
 };
 
+$('pass').onkeydown = e => { if (e.key === 'Enter') $('login').click(); };
 $('login').onclick = () => run('Đang đăng nhập…', async () => {
   password = $('pass').value;
   await refresh();
