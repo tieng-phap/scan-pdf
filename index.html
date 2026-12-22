@@ -39,9 +39,18 @@ dialog{width:96%;max-width:96vw;background:var(--bg);color:var(--ink)}
 .busy #status:not(:empty){top:40%;bottom:auto}
 .busy #status:not(:empty)::before{content:"";display:inline-block;width:16px;height:16px;margin-right:10px;vertical-align:-3px;border:3px solid #fff5;border-top-color:#fff;border-radius:50%;animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
-#gate{position:fixed;inset:0;margin:auto;box-sizing:border-box;width:min(320px,88vw);height:min(320px,88vw);display:flex;flex-direction:column;justify-content:center;gap:6px;padding:28px;border-radius:18px;background:var(--card);box-shadow:0 8px 30px #0003;text-align:center}
-#gate::before{content:"🔒\A Đăng nhập";white-space:pre;font-size:1.3rem;font-weight:700;margin-bottom:12px}
-#gate input{background:var(--bg)}
+#gate{position:fixed;inset:0;margin:auto;box-sizing:border-box;width:min(340px,90vw);height:max-content;padding:32px 28px;border-radius:22px;background:var(--card);box-shadow:0 12px 40px #0003;border-top:6px solid var(--accent);text-align:center}
+#gate .logo{width:72px;height:72px;margin:0 auto 12px;border-radius:50%;display:grid;place-items:center;font-size:2rem;background:color-mix(in srgb,var(--accent) 18%,var(--card))}
+#gate h1{margin:0}
+#gate p{margin:4px 0 18px;opacity:.7}
+#gate input{background:var(--bg);border-color:transparent;border-radius:12px}
+#gate button{border-radius:12px;font-weight:600;cursor:pointer}
+body:has(#gate:not([hidden]))>h1{display:none}
+dialog.ask{width:min(320px,90vw);box-sizing:border-box;padding:20px;border:0;border-radius:16px;background:var(--card);text-align:center;box-shadow:0 12px 40px #0005}
+dialog::backdrop{background:#0007}
+.ask p{margin:0 0 12px;overflow-wrap:anywhere}
+.ask div{display:flex;gap:8px}
+#status:not(:empty){width:max-content;box-sizing:border-box;max-width:min(320px,88vw);padding:10px 16px;font-size:.9rem}
 </style>
 </head>
 <body>
@@ -52,6 +61,9 @@ addEventListener('error', e => document.getElementById('status').textContent =
   'Lỗi (bản v11): ' + (e.message || 'không tải được ' + (e.target.src || 'tài nguyên')), true);
 </script>
 <div id="gate">
+  <div class="logo">📄</div>
+  <h1>Quét tài liệu</h1>
+  <p>Nhập mật khẩu để tiếp tục</p>
   <input id="pass" type="password" placeholder="Mật khẩu">
   <button id="login" class="main">Vào ứng dụng</button>
 </div>
@@ -269,9 +281,32 @@ $('add').onclick = () => {
   $('editor').hidden = true;
   list(); say(updated ? 'Đã cập nhật trang.' : 'Đã thêm trang.');
 };
-$('undo').onclick = () => {
+// Hộp thoại của ứng dụng. Có value thì hỏi nhập chữ, không thì hỏi đồng ý
+function popup(message, ok, value) {
+  return new Promise(done => {
+    const box = document.createElement('dialog');
+    box.className = 'ask';
+    const text = Object.assign(document.createElement('p'), {textContent: message});
+    const input = value === undefined ? null : Object.assign(document.createElement('input'), {value});
+    const row = document.createElement('div');
+    const close = yes => {
+      box.close(); box.remove();
+      done(input ? (yes ? input.value : null) : yes);
+    };
+    const no = Object.assign(document.createElement('button'), {textContent: 'Hủy', onclick: () => close(false)});
+    const go = Object.assign(document.createElement('button'), {textContent: ok, className: 'main', onclick: () => close(true)});
+    row.append(no, go);
+    box.append(text, ...(input ? [input] : []), row);
+    box.oncancel = e => { e.preventDefault(); close(false); };
+    if (input) input.onkeydown = e => { if (e.key === 'Enter') close(true); };
+    document.body.append(box);
+    box.showModal();
+    input?.select();
+  });
+}
+$('undo').onclick = async () => {
   if (!pages.length) return say('Chưa có trang nào để xóa.');
-  if (!confirm('Xóa trang cuối (trang ' + pages.length + ')?')) return;
+  if (!await popup('Xóa trang cuối (trang ' + pages.length + ')?', 'Xóa')) return;
   pages.pop(); list(); say('Đã xóa trang.');
 };
 
@@ -290,6 +325,6 @@ const fileName = () => ($('name').value.trim() || 'scan-' + Date.now()) + '.pdf'
 $('download').onclick = () => pdf()?.save(fileName());
 
 </script>
-<script src="app.js?v=15"></script>
+<script src="app.js?v=16"></script>
 </body>
 </html>
