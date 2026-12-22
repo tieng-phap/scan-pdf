@@ -101,10 +101,10 @@ $('search').oninput = search;
 
 function setTarget(f) {
   target = f;
-  $('target').textContent = f ? 'Đang bổ sung vào: ' + f.name : '';
+  $('target').textContent = f ? (f.label || 'Đang bổ sung vào') + ': ' + f.name : '';
   $('cancel').hidden = !f;
   $('name').hidden = !!f;
-  $('upload').textContent = f ? '☁️\nLưu thêm' : '☁️\nLưu Drive';
+  $('upload').textContent = !f ? '☁️\nLưu Drive' : f.replace ? '☁️\nThay trang' : f.label ? '☁️\nChèn trang' : '☁️\nLưu thêm';
 }
 $('cancel').onclick = () => setTarget(null);
 
@@ -171,7 +171,17 @@ async function show(f, li, editable) {
           setTarget(null); await refresh(); say('Đã xóa trang ' + i + '.');
         });
       };
-      turn.append(button, remove);
+      // Chọn vị trí trước, quét/chụp sau, rồi bấm nút lưu màu tím
+      const place = (text, at, replace, label) => Object.assign(document.createElement('button'), {textContent: text, onclick: () => {
+        setTarget({...f, at, replace, label, turns: [...turns]});
+        box.remove();
+        scrollTo(0, 0);
+        say(label + '. Hãy quét hoặc chọn ảnh, rồi bấm nút lưu màu tím.');
+      }});
+      turn.append(button, remove,
+        place('⬆️ Chèn trước', i - 1, false, 'Chèn vào trước trang ' + i),
+        place('⬇️ Chèn sau', i, false, 'Chèn vào sau trang ' + i),
+        place('🔁 Thay trang ' + i, i - 1, true, 'Thay trang ' + i));
       sheets.append(turn);
     }
     sheets.append(canvas);
@@ -400,13 +410,18 @@ if (desktop) {
 $('upload').onclick = () => {
   const added = pdf();
   if (!added) return;
+  if (target?.replace && !confirm(target.label + ' bằng ' + pages.length + ' trang vừa quét?')) return;
   run('Đang lưu…', async () => {
     let data = added.output('datauristring').split(',')[1];
     if (target) {
       const old = await api('get', {id: target.id});
       const merged = await PDFLib.PDFDocument.load(old.data);
       const extra = await PDFLib.PDFDocument.load(data);
-      (await merged.copyPages(extra, extra.getPageIndices())).forEach(p => merged.addPage(p));
+      const {at = merged.getPageCount(), replace, turns = []} = target;
+      merged.getPages().forEach((p, n) => p.setRotation(PDFLib.degrees((p.getRotation().angle + (turns[n] || 0)) % 360)));
+      const copies = await merged.copyPages(extra, extra.getPageIndices());
+      copies.forEach((p, n) => merged.insertPage(at + n, p));
+      if (replace) merged.removePage(at + copies.length); // trang cũ đã bị đẩy xuống sau trang mới
       data = await merged.saveAsBase64();
     }
     await api('save', {data, id: target?.id, name: fileName().replace(/\.pdf$/, '')});
