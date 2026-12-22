@@ -183,24 +183,89 @@ async function show(f, li, editable) {
 const shot = $('shot'), sx = shot.getContext('2d'), full = document.createElement('canvas');
 let start = null, end = null;
 
+// Chia sẻ màn hình một lần, mở trang cần lấy, rồi mới bấm chụp
+let stream = null, video = null, float = null;
+const canFloat = 'documentPictureInPicture' in window;
+const ready = document.createElement('dialog');
+const note = document.createElement('p');
+const button = (text, onclick) => Object.assign(document.createElement('button'), {textContent: text, onclick});
+ready.append(note,
+  button(canFloat ? '📸 Mở nút chụp nổi' : '⏱ Chụp sau 5 giây', () => {
+    ready.close();
+    if (canFloat) return openFloat();
+    say('Hãy chuyển sang trang cần chụp. Sẽ chụp sau 5 giây…');
+    setTimeout(grab, 5000);
+  }),
+  button('⛔ Ngừng chia sẻ', () => { stopShare(); ready.close(); }),
+  button('Đóng', () => ready.close()));
+document.body.append(ready);
+
+function stopShare() {
+  stream?.getTracks().forEach(t => t.stop());
+  stream = null;
+  float?.close();
+}
+
 async function snip() {
-  let stream;
+  if (stream?.active) return canFloat ? openFloat() : ready.showModal();
   try {
-    stream = await navigator.mediaDevices.getDisplayMedia({video: true});
-    const video = Object.assign(document.createElement('video'), {srcObject: stream, muted: true});
+    stream = await navigator.mediaDevices.getDisplayMedia({
+      video: {displaySurface: 'monitor', width: {ideal: 3840}, height: {ideal: 2160}}
+    });
+    stream.getVideoTracks()[0].onended = () => { stream = null; float?.close(); ready.close(); };
+    video = Object.assign(document.createElement('video'), {srcObject: stream, muted: true});
     await video.play();
-    await new Promise(r => setTimeout(r, 300));
-    full.width = shot.width = video.videoWidth;
-    full.height = shot.height = video.videoHeight;
-    full.getContext('2d').drawImage(video, 0, 0);
-    sx.drawImage(full, 0, 0);
-    $('snipper').showModal();
+    const whole = stream.getVideoTracks()[0].getSettings().displaySurface;
+    note.textContent = whole && whole !== 'monitor'
+      ? 'Bạn đang chia sẻ một tab hoặc cửa sổ nên chỉ chụp được trong đó. Muốn chụp mọi trang: bấm Ngừng chia sẻ, rồi chọn "Toàn bộ màn hình".'
+      : 'Đã sẵn sàng. Bấm nút bên dưới, mở trang bạn muốn, rồi bấm Chụp.';
+    ready.showModal();
   } catch (e) {
+    stopShare();
     say('Chưa chụp được màn hình.');
-  } finally {
-    stream?.getTracks().forEach(t => t.stop());
   }
 }
+
+// Cửa sổ nhỏ luôn nằm trên cùng (Chrome, Edge)
+async function openFloat() {
+  try {
+    float = await documentPictureInPicture.requestWindow({width: 240, height: 140});
+  } catch (e) {
+    return say('Không mở được nút chụp nổi. Hãy bấm Cắt hình lần nữa.');
+  }
+  float.document.body.style.cssText = 'margin:0;padding:8px;display:grid;gap:6px;height:100vh;box-sizing:border-box';
+  const take = button('📸 Chụp', () => {
+    float.close();
+    setTimeout(grab, 500); // chờ cửa sổ nổi biến mất để không lọt vào ảnh
+  });
+  const stop = button('⛔ Ngừng chia sẻ', stopShare);
+  take.style.cssText = 'font-size:1.3rem;background:#0b7a6e;color:#fff;border:0;border-radius:8px';
+  float.document.body.append(take, stop);
+}
+
+function grab() {
+  if (!stream?.active) return say('Đã ngừng chia sẻ màn hình. Hãy bấm Cắt hình lại.');
+  full.width = shot.width = video.videoWidth;
+  full.height = shot.height = video.videoHeight;
+  full.getContext('2d').drawImage(video, 0, 0);
+  sx.drawImage(full, 0, 0);
+  if (!$('snipper').open) $('snipper').showModal();
+  say('Đã chụp. Kéo chuột để chọn vùng.');
+  window.focus();
+}
+
+// Dán ảnh bằng Ctrl+V (ví dụ sau khi cắt bằng Win+Shift+S)
+document.addEventListener('paste', async e => {
+  const file = [...e.clipboardData.files].find(f => f.type.startsWith('image/'));
+  if (!file || $('app').hidden) return;
+  e.preventDefault();
+  const before = src;
+  await load({target: {files: [file], value: ''}});
+  if (src === before) return;
+  pts = [[0, 0], [src.width, 0], [src.width, src.height], [0, src.height]];
+  $('filter').value = 'color';
+  draw();
+});
 
 const at = e => {
   const r = shot.getBoundingClientRect();
