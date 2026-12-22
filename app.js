@@ -54,8 +54,8 @@ function row(f, index) {
     ['➕ Thêm', '#0b7a6e', () => { setTarget(f); scrollTo(0, 0); desktop ? snip() : $('cam').click(); }],
     ['✏️ Sửa', '#b45309', () => run('Đang mở file…', () => show(f, li, true))],
     ['📤 Gửi', '#8b3fc4', () => run('Đang chuẩn bị file để gửi…', () => prepareShare(f, li))],
-    ['🗑 Xóa', '#c0362c', () => {
-      if (confirm('Xóa "' + f.name + '"?')) run('Đang xóa…', async () => { await api('delete', {id: f.id}); setTarget(null); await refresh(); say('Đã chuyển vào thùng rác.'); });
+    ['🗑 Xóa', '#c0362c', async () => {
+      if (await popup('Xóa "' + f.name + '"?', 'Xóa')) run('Đang xóa…', async () => { await api('delete', {id: f.id}); setTarget(null); await refresh(); say('Đã chuyển vào thùng rác.'); });
     }]
   ];
   for (const [text, color, fn] of actions) {
@@ -119,8 +119,8 @@ async function show(f, li, editable) {
   const turns = [];
   if (editable) {
     const tools = Object.assign(document.createElement('div'), {className: 'bar'});
-    const rename = Object.assign(document.createElement('button'), {textContent: '🔤 Đổi tên', onclick: () => {
-      const name = prompt('Tên mới', f.name.replace(/\.pdf$/i, ''));
+    const rename = Object.assign(document.createElement('button'), {textContent: '🔤 Đổi tên', onclick: async () => {
+      const name = await popup('Tên mới', 'Đổi tên', f.name.replace(/\.pdf$/i, ''));
       if (name?.trim()) run('Đang đổi tên…', async () => { await api('rename', {id: f.id, name: name.trim()}); setTarget(null); await refresh(); say('Đã đổi tên.'); });
     }});
     const save = Object.assign(document.createElement('button'), {textContent: '💾 Lưu xoay trang', onclick: () => {
@@ -160,9 +160,9 @@ async function show(f, li, editable) {
         button.disabled = false;
       };
       const remove = Object.assign(document.createElement('button'), {textContent: '🗑 Xóa trang ' + i});
-      remove.onclick = () => {
+      remove.onclick = async () => {
         if (doc.numPages < 2) return say('File chỉ còn 1 trang. Hãy dùng nút Xóa trên thẻ file.');
-        if (!confirm('Xóa trang ' + i + ' của "' + f.name + '"?')) return;
+        if (!await popup('Xóa trang ' + i + ' của "' + f.name + '"?', 'Xóa')) return;
         run('Đang xóa trang…', async () => {
           const pdfDoc = await PDFLib.PDFDocument.load(data);
           pdfDoc.getPages().forEach((p, n) => p.setRotation(PDFLib.degrees((p.getRotation().angle + (turns[n] || 0)) % 360)));
@@ -208,36 +208,42 @@ function stopShare() {
   stream?.getTracks().forEach(t => t.stop());
   stream = null;
   float?.close();
+  shootLabel('✂️\nCắt hình');
 }
+
+const shootLabel = text => { if (desktop) $('shoot').querySelector('span').textContent = text; };
 
 async function snip() {
   if (stream?.active) return canFloat ? openFloat() : countdown();
-  // Gọi cả hai ngay trong cú bấm: trình duyệt không cho mở nút nổi nếu đợi chọn màn hình xong
-  const asked = navigator.mediaDevices.getDisplayMedia({
-    video: {displaySurface: 'monitor', width: {ideal: 3840}, height: {ideal: 2160}}
-  });
-  if (canFloat) openFloat();
   try {
-    stream = await asked;
-    stream.getVideoTracks()[0].onended = () => { stream = null; float?.close(); };
+    stream = await navigator.mediaDevices.getDisplayMedia({
+      video: {displaySurface: 'monitor', width: {ideal: 3840}, height: {ideal: 2160}}
+    });
+    stream.getVideoTracks()[0].onended = () => { stream = null; float?.close(); shootLabel('✂️\nCắt hình'); };
     video = Object.assign(document.createElement('video'), {srcObject: stream, muted: true});
     await video.play();
-    if (canFloat) floatReady?.(); else countdown();
   } catch (e) {
     stopShare();
-    say('Chưa chụp được màn hình.');
+    return say(e.name === 'NotAllowedError' ? 'Bạn chưa chọn màn hình để chia sẻ.' : 'Chưa chụp được màn hình (' + e.name + ').');
+  }
+  if (!canFloat) return countdown();
+  // Trình duyệt chỉ cho mở nút nổi ngay sau cú bấm; chọn màn hình quá lâu thì cần bấm thêm 1 lần
+  if (!await openFloat()) {
+    shootLabel('➕\nMở nút nổi');
+    say('Đã chia sẻ. Bấm "Mở nút nổi" để bắt đầu quét.');
   }
 }
 
 // Cửa sổ nổi kiểu Snipping Tool: + để quét, kéo chọn vùng, Lưu vào app
 const SMALL = [260, 150];
 async function openFloat() {
-  if (float) return float.focus();
+  if (float) { float.focus(); return true; }
   try {
     float = await documentPictureInPicture.requestWindow({width: SMALL[0], height: SMALL[1]});
   } catch (e) {
-    return say('Không mở được nút quét nổi. Hãy bấm Cắt hình lần nữa.');
+    return false;
   }
+  shootLabel('✂️\nCắt hình');
   const win = float, doc = win.document;
   const el = (tag, css, props) => {
     const node = Object.assign(doc.createElement(tag), props);
@@ -332,6 +338,7 @@ async function openFloat() {
     float = floatReady = null;
     if (area) askLater(crop(area));
   });
+  return true;
 }
 
 function crop([x, y, w, h]) {
@@ -418,10 +425,10 @@ if (desktop) {
   $('shoot').onclick = e => { e.preventDefault(); snip(); };
 }
 
-$('upload').onclick = () => {
+$('upload').onclick = async () => {
   const added = pdf();
   if (!added) return;
-  if (target?.replace && !confirm(target.label + ' bằng ' + pages.length + ' trang vừa quét?')) return;
+  if (target?.replace && !await popup(target.label + ' bằng ' + pages.length + ' trang vừa quét?', 'Thay')) return;
   run('Đang lưu…', async () => {
     let data = added.output('datauristring').split(',')[1];
     if (target) {
