@@ -117,24 +117,56 @@ async function show(f, li, editable) {
   const sheets = Object.assign(document.createElement('div'), {className: 'sheets'});
   box.append(close, sheets);
   const turns = [];
+  let picked = null;
+  const order = () => [...sheets.children].map(x => +x.dataset.from);
+  const moved = () => order().some((from, n) => from !== n);
+  const dirty = () => moved() || turns.some(t => t % 360);
+  const pick = sheet => {
+    picked?.style.removeProperty('outline');
+    picked = sheet;
+    sheet.style.outline = '4px solid var(--c)';
+  };
+  const move = step => {
+    if (!picked) return say('Hãy bấm chọn một trang trước.');
+    const other = step < 0 ? picked.previousElementSibling : picked.nextElementSibling;
+    if (!other) return;
+    step < 0 ? other.before(picked) : other.after(picked);
+    [...sheets.children].forEach((x, n) => x.firstChild.textContent =
+      'Trang ' + (n + 1) + ' / ' + doc.numPages + (+x.dataset.from === n ? '' : ' · trước là trang ' + (+x.dataset.from + 1)));
+    picked.focus({preventScroll: true});
+    picked.scrollIntoView({block: 'nearest'});
+  };
+  if (editable) close.onclick = async () => {
+    if (!dirty() || await popup('Thay đổi chưa được lưu. Đóng mà không lưu?', 'Không lưu')) box.remove();
+  };
   if (editable) {
     const tools = Object.assign(document.createElement('div'), {className: 'bar'});
     const rename = Object.assign(document.createElement('button'), {textContent: '🔤 Đổi tên', onclick: async () => {
       const name = await popup('Tên mới', 'Đổi tên', f.name.replace(/\.pdf$/i, ''));
       if (name?.trim()) run('Đang đổi tên…', async () => { await api('rename', {id: f.id, name: name.trim()}); setTarget(null); await refresh(); say('Đã đổi tên.'); });
     }});
-    const save = Object.assign(document.createElement('button'), {textContent: '💾 Lưu xoay trang', onclick: () => {
-      if (!turns.some(t => t % 360)) return say('Chưa xoay trang nào.');
+    const save = Object.assign(document.createElement('button'), {textContent: '💾 Lưu thay đổi', onclick: () => {
+      if (sheets.children.length < doc.numPages) return say('Hãy đợi tải xong các trang.');
+      if (!dirty()) return say('Chưa có thay đổi nào.');
       run('Đang lưu…', async () => {
         const pdfDoc = await PDFLib.PDFDocument.load(data);
         pdfDoc.getPages().forEach((p, i) => p.setRotation(PDFLib.degrees((p.getRotation().angle + (turns[i] || 0)) % 360)));
-        await api('save', {id: f.id, data: await pdfDoc.saveAsBase64()});
+        let result = pdfDoc;
+        if (moved()) {
+          result = await PDFLib.PDFDocument.create();
+          (await result.copyPages(pdfDoc, order())).forEach(p => result.addPage(p));
+        }
+        await api('save', {id: f.id, data: await result.saveAsBase64()});
         setTarget(null); await refresh(); say('Đã lưu.');
       });
     }});
     rename.style.setProperty('--b', '#2563c9');
     save.style.setProperty('--b', '#0b7a6e');
-    tools.append(rename, save);
+    const up = Object.assign(document.createElement('button'), {textContent: '⬆️ Lên', onclick: () => move(-1)});
+    const down = Object.assign(document.createElement('button'), {textContent: '⬇️ Xuống', onclick: () => move(1)});
+    up.style.setProperty('--b', '#8b3fc4');
+    down.style.setProperty('--b', '#b45309');
+    tools.append(up, down, rename, save);
     box.prepend(tools);
   }
   li.append(box);
@@ -149,7 +181,18 @@ async function show(f, li, editable) {
       canvas.width = viewport.width; canvas.height = viewport.height;
       return page.render({canvasContext: canvas.getContext('2d'), viewport}).promise;
     };
-    sheets.append(Object.assign(document.createElement('p'), {textContent: 'Trang ' + i + ' / ' + doc.numPages}));
+    const sheet = document.createElement('div');
+    sheet.dataset.from = i - 1;
+    sheet.append(Object.assign(document.createElement('p'), {textContent: 'Trang ' + i + ' / ' + doc.numPages}));
+    sheets.append(sheet);
+    if (editable) {
+      sheet.tabIndex = 0;
+      sheet.onclick = () => pick(sheet);
+      sheet.onkeydown = e => {
+        if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+        e.preventDefault(); pick(sheet); move(e.key === 'ArrowUp' ? -1 : 1);
+      };
+    }
     if (editable) {
       const turn = Object.assign(document.createElement('div'), {className: 'turn'});
       const button = Object.assign(document.createElement('button'), {textContent: '🔄 Xoay trang ' + i});
@@ -161,6 +204,7 @@ async function show(f, li, editable) {
       };
       const remove = Object.assign(document.createElement('button'), {textContent: '🗑 Xóa trang ' + i});
       remove.onclick = async () => {
+        if (moved()) return say('Hãy lưu thứ tự trang trước.');
         if (doc.numPages < 2) return say('File chỉ còn 1 trang. Hãy dùng nút Xóa trên thẻ file.');
         if (!await popup('Xóa trang ' + i + ' của "' + f.name + '"?', 'Xóa')) return;
         run('Đang xóa trang…', async () => {
@@ -173,6 +217,7 @@ async function show(f, li, editable) {
       };
       // Chọn vị trí trước, quét/chụp sau, rồi bấm nút lưu màu tím
       const place = (text, at, replace, label) => Object.assign(document.createElement('button'), {textContent: text, onclick: () => {
+        if (moved()) return say('Hãy lưu thứ tự trang trước.');
         setTarget({...f, at, replace, label, turns: [...turns]});
         box.remove();
         scrollTo(0, 0);
@@ -182,9 +227,9 @@ async function show(f, li, editable) {
         place('⬆️ Chèn trước', i - 1, false, 'Chèn vào trước trang ' + i),
         place('⬇️ Chèn sau', i, false, 'Chèn vào sau trang ' + i),
         place('🔁 Thay trang ' + i, i - 1, true, 'Thay trang ' + i));
-      sheets.append(turn);
+      sheet.append(turn);
     }
-    sheets.append(canvas);
+    sheet.append(canvas);
     await render();
   }
 }
