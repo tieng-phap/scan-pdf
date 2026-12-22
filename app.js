@@ -190,7 +190,7 @@ const ready = document.createElement('dialog');
 const note = document.createElement('p');
 const button = (text, onclick) => Object.assign(document.createElement('button'), {textContent: text, onclick});
 ready.append(note,
-  button(canFloat ? '📸 Mở nút chụp nổi' : '⏱ Chụp sau 5 giây', () => {
+  button(canFloat ? '➕ Mở nút quét nổi' : '⏱ Chụp sau 5 giây', () => {
     ready.close();
     if (canFloat) return openFloat();
     say('Hãy chuyển sang trang cần chụp. Sẽ chụp sau 5 giây…');
@@ -218,7 +218,7 @@ async function snip() {
     const whole = stream.getVideoTracks()[0].getSettings().displaySurface;
     note.textContent = whole && whole !== 'monitor'
       ? 'Bạn đang chia sẻ một tab hoặc cửa sổ nên chỉ chụp được trong đó. Muốn chụp mọi trang: bấm Ngừng chia sẻ, rồi chọn "Toàn bộ màn hình".'
-      : 'Đã sẵn sàng. Bấm nút bên dưới, mở trang bạn muốn, rồi bấm Chụp.';
+      : 'Đã sẵn sàng. Bấm nút bên dưới, mở trang bạn muốn, rồi bấm +.';
     ready.showModal();
   } catch (e) {
     stopShare();
@@ -226,22 +226,118 @@ async function snip() {
   }
 }
 
-// Cửa sổ nhỏ luôn nằm trên cùng (Chrome, Edge)
+// Cửa sổ nổi kiểu Snipping Tool: + để quét, kéo chọn vùng, Lưu vào app
+const SMALL = [260, 150];
 async function openFloat() {
+  if (float) return float.focus();
   try {
-    float = await documentPictureInPicture.requestWindow({width: 240, height: 140});
+    float = await documentPictureInPicture.requestWindow({width: SMALL[0], height: SMALL[1]});
   } catch (e) {
-    return say('Không mở được nút chụp nổi. Hãy bấm Cắt hình lần nữa.');
+    return say('Không mở được nút quét nổi. Hãy bấm Cắt hình lần nữa.');
   }
-  float.document.body.style.cssText = 'margin:0;padding:8px;display:grid;gap:6px;height:100vh;box-sizing:border-box';
-  const take = button('📸 Chụp', () => {
-    float.close();
-    setTimeout(grab, 500); // chờ cửa sổ nổi biến mất để không lọt vào ảnh
+  const win = float, doc = win.document;
+  const el = (tag, css, props) => {
+    const node = Object.assign(doc.createElement(tag), props);
+    node.style.cssText = css;
+    return node;
+  };
+  doc.body.style.cssText = 'margin:0;padding:8px;font:14px system-ui;text-align:center;background:#10201f;color:#fff';
+  const btn = (text, color, onclick) =>
+    el('button', 'flex:1;padding:8px 4px;border:0;border-radius:8px;color:#fff;background:' + color, {textContent: text, onclick});
+  const bar = el('div', 'display:flex;gap:6px');
+  const info = el('p', 'margin:6px 0');
+  const canvas = el('canvas', 'max-width:100%;max-height:calc(100vh - 90px);cursor:crosshair;touch-action:none');
+  const cx = canvas.getContext('2d');
+  let from = null, area = null, asking = false;
+
+  const resize = (w, h) => { try { win.resizeTo(w, h); } catch (e) {} };
+  const idle = message => {
+    from = area = null; asking = false; drop.textContent = '✖ Bỏ';
+    canvas.hidden = true; save.hidden = drop.hidden = true; plus.hidden = stop.hidden = false;
+    info.textContent = message || 'Mở trang cần quét, rồi bấm +';
+    resize(...SMALL);
+  };
+  const keep = () => { addPage(crop(area)); idle('✅ Đã lưu trang ' + pages.length + '. Bấm + để quét tiếp.'); };
+
+  const plus = btn('➕ Quét', '#0b7a6e', () => {
+    if (!stream?.active) return;
+    full.width = canvas.width = video.videoWidth;
+    full.height = canvas.height = video.videoHeight;
+    full.getContext('2d').drawImage(video, 0, 0);
+    cx.drawImage(full, 0, 0);
+    plus.hidden = stop.hidden = true; drop.hidden = canvas.hidden = false;
+    info.textContent = 'Kéo chuột chọn vùng. Muốn to hơn thì kéo rộng cửa sổ này.';
+    resize(Math.round(screen.availWidth * .8), Math.round(screen.availHeight * .8));
   });
-  const stop = button('⛔ Ngừng chia sẻ', stopShare);
-  take.style.cssText = 'font-size:1.3rem;background:#0b7a6e;color:#fff;border:0;border-radius:8px';
-  float.document.body.append(take, stop);
+  const save = btn('💾 Lưu', '#2563c9', keep);
+  const drop = btn('✖ Bỏ', '#c0362c', () => {
+    if (!area || asking) return idle();
+    asking = true;
+    drop.textContent = '✖ Không lưu';
+    info.textContent = '⚠️ Vùng này chưa lưu. Bạn có muốn lưu không?';
+  });
+  const stop = btn('⛔ Dừng', '#b45309', stopShare);
+
+  const point = e => {
+    const r = canvas.getBoundingClientRect();
+    return [Math.max(0, Math.min(canvas.width, (e.clientX - r.left) * canvas.width / r.width)),
+      Math.max(0, Math.min(canvas.height, (e.clientY - r.top) * canvas.height / r.height))];
+  };
+  canvas.onpointerdown = e => {
+    from = point(e); area = null; asking = false;
+    save.hidden = true; drop.textContent = '✖ Bỏ';
+    canvas.setPointerCapture(e.pointerId);
+  };
+  canvas.onpointermove = e => {
+    if (!from) return;
+    const [x, y] = point(e);
+    area = [Math.min(x, from[0]), Math.min(y, from[1]), Math.abs(x - from[0]), Math.abs(y - from[1])];
+    cx.drawImage(full, 0, 0);
+    cx.strokeStyle = '#ff2d55';
+    cx.lineWidth = canvas.width / 400;
+    cx.strokeRect(...area);
+  };
+  canvas.onpointerup = canvas.onpointercancel = () => {
+    from = null;
+    if (area && (area[2] < 20 || area[3] < 20)) area = null;
+    save.hidden = !area;
+  };
+
+  bar.append(plus, save, drop, stop);
+  doc.body.append(bar, info, canvas);
+  idle();
+  // Đóng cửa sổ khi chưa lưu: hỏi lại trong ứng dụng
+  win.addEventListener('pagehide', () => {
+    float = null;
+    if (area) askLater(crop(area));
+  });
 }
+
+function crop([x, y, w, h]) {
+  const k = Math.min(1, CFG.MAX_OUTPUT / Math.max(w, h));
+  const c = Object.assign(document.createElement('canvas'), {width: Math.round(w * k), height: Math.round(h * k)});
+  c.getContext('2d').drawImage(full, x, y, w, h, 0, 0, c.width, c.height);
+  return c;
+}
+
+function addPage(c) {
+  pages.push({data: c.toDataURL('image/jpeg', CFG.JPEG_QUALITY), w: c.width, h: c.height, src: c,
+    pts: [[0, 0], [c.width, 0], [c.width, c.height], [0, c.height]], mode: 'color'});
+  list();
+}
+
+function askLater(c) {
+  const box = document.createElement('dialog');
+  const done = () => { box.close(); box.remove(); };
+  box.append(Object.assign(document.createElement('p'), {textContent: 'Vùng vừa quét chưa được lưu. Bạn có muốn lưu không?'}),
+    c, button('💾 Lưu', () => { addPage(c); done(); }), button('✖ Không lưu', done));
+  box.oncancel = e => e.preventDefault();
+  document.body.append(box);
+  box.showModal();
+}
+
+// Nhắc khi đóng trang mà còn trang chưa lưu Drive
+addEventListener('beforeunload', e => { if (pages.length) e.preventDefault(); });
 
 function grab() {
   if (!stream?.active) return say('Đã ngừng chia sẻ màn hình. Hãy bấm Cắt hình lại.');
