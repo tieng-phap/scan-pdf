@@ -223,7 +223,22 @@ async function show(f, li, editable) {
         scrollTo(0, 0);
         say(label + '. Hãy quét hoặc chọn ảnh, rồi bấm nút lưu màu tím.');
       }});
-      turn.append(button, remove,
+      const trim = Object.assign(document.createElement('button'), {textContent: '✂️ Cắt lại', onclick: async () => {
+        if (moved()) return say('Hãy lưu thứ tự trang trước.');
+        const rotation = (page.rotate + (turns[i - 1] || 0)) % 360;
+        const base = page.getViewport({scale: 1, rotation});
+        const viewport = page.getViewport({scale: CFG.MAX_OUTPUT / Math.max(base.width, base.height), rotation});
+        const image = Object.assign(document.createElement('canvas'), {width: Math.round(viewport.width), height: Math.round(viewport.height)});
+        await page.render({canvasContext: image.getContext('2d'), viewport}).promise;
+        src = image;
+        reset();
+        pts = [[0, 0], [image.width, 0], [image.width, image.height], [0, image.height]];
+        $('filter').value = 'color';
+        $('add').textContent = '✅\nLưu vùng cắt';
+        draw();
+        recrop = {id: f.id, data, at: i - 1, turns: [...turns], box};
+      }});
+      turn.append(trim, button, remove,
         place('⬆️ Chèn trước', i - 1, false, 'Chèn vào trước trang ' + i),
         place('⬇️ Chèn sau', i, false, 'Chèn vào sau trang ' + i),
         place('🔁 Thay trang ' + i, i - 1, true, 'Thay trang ' + i));
@@ -501,3 +516,29 @@ $('login').onclick = () => run('Đang đăng nhập…', async () => {
   $('gate').hidden = true; $('app').hidden = false; $('pass').value = '';
   say('');
 });
+
+// Cắt lại một trang của file đã lưu
+let recrop = null;
+const baseReset = reset, baseAdd = $('add').onclick, baseQuit = $('quit').onclick;
+reset = () => { recrop = null; baseReset(); }; // mở ảnh khác thì thôi cắt lại
+$('quit').onclick = () => { recrop = null; baseQuit(); };
+$('add').onclick = () => {
+  if (!recrop) return baseAdd();
+  const {id, data, at, turns, box} = recrop;
+  const image = scan($('filter').value);
+  run('Đang lưu vùng cắt…', async () => {
+    const pdfDoc = await PDFLib.PDFDocument.load(data);
+    pdfDoc.getPages().forEach((p, n) => p.setRotation(PDFLib.degrees((p.getRotation().angle + (turns[n] || 0)) % 360)));
+    const size = [595, 595 * image.height / image.width];
+    const jpg = await pdfDoc.embedJpg(image.toDataURL('image/jpeg', CFG.JPEG_QUALITY));
+    pdfDoc.insertPage(at, size).drawImage(jpg, {x: 0, y: 0, width: size[0], height: size[1]});
+    pdfDoc.removePage(at + 1); // bỏ trang cũ
+    await api('save', {id, data: await pdfDoc.saveAsBase64()});
+    recrop = null;
+    $('editor').hidden = true;
+    box.remove();
+    setTarget(null);
+    await refresh();
+    say('Đã cắt lại trang ' + (at + 1) + '.');
+  });
+};
