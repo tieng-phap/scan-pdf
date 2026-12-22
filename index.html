@@ -39,6 +39,9 @@ dialog{width:96%;max-width:96vw;background:var(--bg);color:var(--ink)}
 .busy #status:not(:empty){top:40%;bottom:auto}
 .busy #status:not(:empty)::before{content:"";display:inline-block;width:16px;height:16px;margin-right:10px;vertical-align:-3px;border:3px solid #fff5;border-top-color:#fff;border-radius:50%;animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
+#gate{position:fixed;inset:0;margin:auto;box-sizing:border-box;width:min(320px,88vw);height:min(320px,88vw);display:flex;flex-direction:column;justify-content:center;gap:6px;padding:28px;border-radius:18px;background:var(--card);box-shadow:0 8px 30px #0003;text-align:center}
+#gate::before{content:"🔒\A Đăng nhập";white-space:pre;font-size:1.3rem;font-weight:700;margin-bottom:12px}
+#gate input{background:var(--bg)}
 </style>
 </head>
 <body>
@@ -287,6 +290,6 @@ const fileName = () => ($('name').value.trim() || 'scan-' + Date.now()) + '.pdf'
 $('download').onclick = () => pdf()?.save(fileName());
 
 </script>
-<script src="app.js?v=14"></script>
+<script src="app.js?v=15"></script>
 </body>
 </html>
