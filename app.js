@@ -185,7 +185,7 @@ async function show(f, li, editable) {
 const CPU = {willReadFrequently: true};
 const shot = $('shot'), sx = shot.getContext('2d', CPU), full = document.createElement('canvas'), bar = $('miniBar');
 let start = null, end = null, stream = null, video = null, pip = null, scanned = 0;
-const SMALL = [440, 110];
+const SMALL = [480, 145];
 const snipper = $('snipper'), barInfo = $('barInfo'), barFloat = $('barFloat');
 const counter = () => scanned ? 'Đã quét ' + scanned + ' trang' : 'Sẵn sàng';
 const setBar = () => barInfo.textContent = counter();
@@ -197,6 +197,7 @@ const store = (k, v) => { try { return v === undefined ? localStorage.getItem(k)
 if (store('scanBusy')) { store('scanBusy', ''); store('scanSafe', '1'); }
 const safe = !!store('scanSafe');
 addEventListener('pagehide', () => store('scanBusy', ''));
+const half = () => [Math.floor(screen.availWidth / 2), Math.floor(screen.availHeight / 2)];
 const resizePip = (w, h) => { try { pip?.resizeTo(w, h); } catch (e) {} };
 
 async function snip() {
@@ -219,8 +220,10 @@ async function snip() {
 
 async function float() {
   if (!window.documentPictureInPicture || pip) return;
+  const [width, height] = snipper.hidden || maxed ? SMALL : half();
   try {
-    pip = await documentPictureInPicture.requestWindow({width: SMALL[0], height: SMALL[1]});
+    // disallowReturnToOpener: ẩn nút "Back to tab" của Chrome; preferInitialWindowPlacement: không dùng lại cỡ cửa sổ cũ
+    pip = await documentPictureInPicture.requestWindow({width, height, disallowReturnToOpener: true, preferInitialWindowPlacement: true});
   } catch (e) {
     pip = null;
     return say('Chưa tách nổi được. Hãy bấm nút 🪟 Nổi.');
@@ -228,17 +231,52 @@ async function float() {
   document.querySelectorAll('style').forEach(st => pip.document.head.append(st.cloneNode(true)));
   pip.document.body.style.cssText = 'margin:0;padding:6px;max-width:none';
   pip.document.body.append(bar);
-  if (!safe) pip.document.body.append(snipper);
+  place();
+  fit();
   bar.classList.add('inpip');
   barFloat.hidden = true;
+  $('barClose').hidden = false;
   pip.addEventListener('keydown', esc);
+  pip.addEventListener('resize', fit);
   pip.addEventListener('pagehide', () => {
     pip = null;
+    $('barClose').hidden = true;
     bar.classList.remove('inpip');
     barFloat.hidden = !stream || !window.documentPictureInPicture;
-    document.body.append(bar, snipper);
+    document.body.append(bar);
+    place();
+    fit();
+    focus(); // về tab chính
   });
 }
+// Đóng cửa sổ nổi và về tab chính, vẫn giữ chia sẻ màn hình để quét tiếp
+$('barClose').onclick = () => { focus(); pip?.close(); };
+
+// Chrome chỉ cho cửa sổ nổi tự rộng tối đa nửa màn hình, nên "phóng to" là mở khung chọn vùng
+// đầy cửa sổ trình duyệt; "thu nhỏ" đưa về cửa sổ nổi. Lựa chọn được nhớ cho lần quét sau.
+let refloat = false;
+let maxed = safe || !!store('scanMax');
+function place() {
+  const home = pip && !maxed ? pip.document.body : document.body;
+  if (snipper.parentNode !== home) home.append(snipper);
+  bar.hidden = !stream || (!snipper.hidden && home.contains(bar));
+  $('pipMax').hidden = !window.documentPictureInPicture || safe;
+  $('pipMax').textContent = maxed ? '🗗\nThu nhỏ cửa sổ' : '🗖\nPhóng to cửa sổ';
+  if (snipper.hidden || maxed) resizePip(...SMALL);
+  else resizePip(...half());
+}
+$('pipMax').onclick = () => {
+  maxed = !maxed;
+  store('scanMax', maxed ? '1' : '');
+  if (maxed && pip) {
+    // Mỗi cú bấm Chrome chỉ cho một thao tác cửa sổ: về tab chính, tạm đóng hộp nổi, cắt xong nổi lại
+    refloat = true;
+    focus();
+    pip.close();
+  } else if (!maxed && !pip) float();
+  place();
+  setZoom(null);
+};
 
 // Chụp khung hình hiện tại rồi mở rộng để chọn vùng
 let grabbing = false;
@@ -248,7 +286,7 @@ async function grab() {
   store('scanBusy', '1');
   setTimeout(() => store('scanBusy', ''), 2000); // trang bị treo thì dòng này không chạy
   try {
-    if (safe && pip) focus(); // gọi ngay trong cú bấm để được phép chuyển về tab chính
+    if (maxed && pip) focus(); // gọi ngay trong cú bấm để được phép chuyển về tab chính
     const frame = await createImageBitmap(video);
     if (!stream) return frame.close();
     full.width = shot.width = frame.width;
@@ -256,12 +294,10 @@ async function grab() {
     full.getContext('2d', CPU).drawImage(frame, 0, 0);
     frame.close();
     sx.drawImage(full, 0, 0);
-    setZoom(null);
     snipper.hidden = false;
-    bar.hidden = true;
-    if (!safe) setTimeout(() => {
-      if (!snipper.hidden) resizePip(Math.round(Math.min(screen.availWidth * .8, 1200)), Math.round(Math.min(screen.availHeight * .8, 800)));
-    }, 50);
+    if (maxed) place();
+    setZoom(null);
+    if (!maxed) setTimeout(place, 50);
   } catch (e) {
     console.error(e);
     say('Chưa chụp được khung hình. Hãy bấm Quét lại.');
@@ -271,14 +307,15 @@ async function grab() {
 // Xong hoặc hủy: thu nhỏ về hộp Quét/Dừng
 function closeSnip() {
   snipper.hidden = true;
-  bar.hidden = !stream;
-  if (!safe) resizePip(...SMALL);
+  place();
+  if (refloat && !pip) float();
+  refloat = false;
 }
 
 function endSession() {
   stream?.getTracks().forEach(t => t.stop());
   stream = video = null;
-  snipper.hidden = true; bar.hidden = true;
+  snipper.hidden = true; bar.hidden = true; refloat = false;
   pip?.close();
   focus();
   say(scanned ? 'Đã quét ' + scanned + ' trang. Bấm ☁️ Lưu Drive để lưu.' : 'Đã dừng chia sẻ màn hình.');
@@ -346,9 +383,16 @@ addEventListener('keydown', esc);
 let zoom = null;
 function setZoom(z) {
   zoom = z;
-  shot.style.width = z ? Math.round(shot.width * z) + 'px' : '';
-  shot.style.maxWidth = shot.style.maxHeight = z ? 'none' : '';
+  if (z) shot.style.width = Math.round(shot.width * z) + 'px';
+  else fit();
 }
+// Ảnh luôn co giãn theo kích thước cửa sổ, trừ khi đang phóng to ảnh bằng tay
+function fit() {
+  if (zoom || snipper.hidden) return;
+  const area = shot.parentElement;
+  shot.style.width = Math.max(50, Math.floor(Math.min(area.clientWidth, area.clientHeight * shot.width / shot.height))) + 'px';
+}
+addEventListener('resize', fit);
 const scale = () => zoom || shot.getBoundingClientRect().width / shot.width;
 $('zoomIn').onclick = () => setZoom(Math.min(4, scale() * 1.4));
 $('zoomOut').onclick = () => setZoom(Math.max(.1, scale() / 1.4));
