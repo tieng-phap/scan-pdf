@@ -23,8 +23,11 @@ canvas{display:block;max-width:100%;margin:8px auto;touch-action:none}
 .bar button{flex:1;min-width:0;padding:6px 0;margin:4px 0;font-size:.75rem;white-space:nowrap;border:0;color:#fff;background:var(--b)}
 .sheets{height:60vh;overflow:auto;overscroll-behavior:contain;border:1px solid var(--c);border-radius:8px;background:var(--bg);padding:0 6px}
 .sheets canvas{width:100%;touch-action:auto}
-#shot{max-height:70vh;cursor:crosshair}
-dialog{width:96%;max-width:96vw;background:var(--bg);color:var(--ink)}
+#snipper{position:fixed;inset:0;z-index:25;display:flex;flex-direction:column;background:var(--bg);padding:8px 10px}
+#snipper p{margin:0 0 6px;text-align:center}
+.snipArea{flex:1;min-height:0;overflow:auto;text-align:center;margin-top:8px;background:#0003;border-radius:8px}
+#shot{max-width:100%;max-height:calc(100dvh - 130px);cursor:crosshair;margin:0 auto}
+dialog{width:94%;max-width:1100px;background:var(--bg);color:var(--ink)}
 .busy button,.busy .pick{pointer-events:none;opacity:.6}
 .tools{display:flex;gap:6px;margin:8px 0}
 .tools>*{flex:1;min-width:0;margin:0;padding:8px 2px;border:0;border-radius:10px;background:var(--b);color:#fff;font-size:.75rem;line-height:1.5;white-space:pre-line;text-align:center;cursor:pointer}
@@ -39,18 +42,6 @@ dialog{width:96%;max-width:96vw;background:var(--bg);color:var(--ink)}
 .busy #status:not(:empty){top:40%;bottom:auto}
 .busy #status:not(:empty)::before{content:"";display:inline-block;width:16px;height:16px;margin-right:10px;vertical-align:-3px;border:3px solid #fff5;border-top-color:#fff;border-radius:50%;animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
-#gate{position:fixed;inset:0;margin:auto;box-sizing:border-box;width:min(340px,90vw);height:max-content;padding:32px 28px;border-radius:22px;background:var(--card);box-shadow:0 12px 40px #0003;border-top:6px solid var(--accent);text-align:center}
-#gate .logo{width:72px;height:72px;margin:0 auto 12px;border-radius:50%;display:grid;place-items:center;font-size:2rem;background:color-mix(in srgb,var(--accent) 18%,var(--card))}
-#gate h1{margin:0}
-#gate p{margin:4px 0 18px;opacity:.7}
-#gate input{background:var(--bg);border-color:transparent;border-radius:12px}
-#gate button{border-radius:12px;font-weight:600;cursor:pointer}
-body:has(#gate:not([hidden]))>h1{display:none}
-dialog.ask{width:min(320px,90vw);box-sizing:border-box;padding:20px;border:0;border-radius:16px;background:var(--card);text-align:center;box-shadow:0 12px 40px #0005}
-dialog::backdrop{background:#0007}
-.ask p{margin:0 0 12px;overflow-wrap:anywhere}
-.ask div{display:flex;gap:8px}
-#status:not(:empty){width:max-content;box-sizing:border-box;max-width:min(320px,88vw);padding:10px 16px;font-size:.9rem}
 </style>
 </head>
 <body>
@@ -58,12 +49,9 @@ dialog::backdrop{background:#0007}
 <p id="status" role="status"></p>
 <script>
 addEventListener('error', e => document.getElementById('status').textContent =
-  'Lỗi (bản v11): ' + (e.message || 'không tải được ' + (e.target.src || 'tài nguyên')), true);
+  'Lỗi (bản v12): ' + (e.message || 'không tải được ' + (e.target.src || 'tài nguyên')), true);
 </script>
 <div id="gate">
-  <div class="logo">📄</div>
-  <h1>Quét tài liệu</h1>
-  <p>Nhập mật khẩu để tiếp tục</p>
   <input id="pass" type="password" placeholder="Mật khẩu">
   <button id="login" class="main">Vào ứng dụng</button>
 </div>
@@ -114,11 +102,24 @@ Hủy</button>
 <input id="search" type="search" placeholder="🔍 Tìm tên file">
 <ul id="files"></ul>
 </main>
-<dialog id="snipper"><p>Kéo chuột để chọn vùng cần chụp.</p><button id="snipCancel">Hủy</button><canvas id="shot"></canvas></dialog>
+<div id="snipper" hidden>
+  <p>Kéo chuột để chọn vùng cần chụp. Dùng nút phóng to để chọn chính xác hơn.</p>
+  <div class="tools">
+    <button id="zoomIn" style="--b:#2563c9">🔍+
+Phóng to</button>
+    <button id="zoomOut" style="--b:#8b3fc4">🔍−
+Thu nhỏ</button>
+    <button id="zoomFit" style="--b:#0b7a6e">⤢
+Vừa khung</button>
+    <button id="snipCancel" style="--b:#c0362c">✖
+Hủy</button>
+  </div>
+  <div class="snipArea"><canvas id="shot"></canvas></div>
+</div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
-<script src="config.js?v=11"></script>
+<script src="config.js?v=12"></script>
 <script>
 const CFG = window.SCAN_CONFIG;
 const $ = id => document.getElementById(id);
@@ -281,32 +282,9 @@ $('add').onclick = () => {
   $('editor').hidden = true;
   list(); say(updated ? 'Đã cập nhật trang.' : 'Đã thêm trang.');
 };
-// Hộp thoại của ứng dụng. Có value thì hỏi nhập chữ, không thì hỏi đồng ý
-function popup(message, ok, value) {
-  return new Promise(done => {
-    const box = document.createElement('dialog');
-    box.className = 'ask';
-    const text = Object.assign(document.createElement('p'), {textContent: message});
-    const input = value === undefined ? null : Object.assign(document.createElement('input'), {value});
-    const row = document.createElement('div');
-    const close = yes => {
-      box.close(); box.remove();
-      done(input ? (yes ? input.value : null) : yes);
-    };
-    const no = Object.assign(document.createElement('button'), {textContent: 'Hủy', onclick: () => close(false)});
-    const go = Object.assign(document.createElement('button'), {textContent: ok, className: 'main', onclick: () => close(true)});
-    row.append(no, go);
-    box.append(text, ...(input ? [input] : []), row);
-    box.oncancel = e => { e.preventDefault(); close(false); };
-    if (input) input.onkeydown = e => { if (e.key === 'Enter') close(true); };
-    document.body.append(box);
-    box.showModal();
-    input?.select();
-  });
-}
-$('undo').onclick = async () => {
+$('undo').onclick = () => {
   if (!pages.length) return say('Chưa có trang nào để xóa.');
-  if (!await popup('Xóa trang cuối (trang ' + pages.length + ')?', 'Xóa')) return;
+  if (!confirm('Xóa trang cuối (trang ' + pages.length + ')?')) return;
   pages.pop(); list(); say('Đã xóa trang.');
 };
 
@@ -325,6 +303,6 @@ const fileName = () => ($('name').value.trim() || 'scan-' + Date.now()) + '.pdf'
 $('download').onclick = () => pdf()?.save(fileName());
 
 </script>
-<script src="app.js?v=18"></script>
+<script src="app.js?v=12"></script>
 </body>
 </html>
