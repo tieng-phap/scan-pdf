@@ -184,10 +184,11 @@ async function show(f, li, editable) {
 const shot = $('shot'), sx = shot.getContext('2d'), full = document.createElement('canvas'), bar = $('miniBar');
 let start = null, end = null, stream = null, video = null, pip = null, scanned = 0;
 const SMALL = [440, 110];
+const snipper = $('snipper'), barInfo = $('barInfo'), barFloat = $('barFloat');
 const counter = () => scanned ? 'Đã quét ' + scanned + ' trang' : 'Sẵn sàng';
-const setBar = () => $('barInfo').textContent = counter();
+const setBar = () => barInfo.textContent = counter();
 // Thông báo của ứng dụng cũng hiện trong hộp nổi, để không phải quay lại tab chính
-new MutationObserver(() => { if (stream) $('barInfo').textContent = $('status').textContent || counter(); })
+new MutationObserver(() => { if (stream) barInfo.textContent = $('status').textContent || counter(); })
   .observe($('status'), {childList: true, characterData: true, subtree: true});
 const resizePip = (w, h) => { try { pip?.resizeTo(w, h); } catch (e) {} };
 
@@ -204,7 +205,7 @@ async function snip() {
   stream.getVideoTracks()[0].onended = endSession;
   scanned = 0; setBar();
   bar.hidden = false;
-  $('barFloat').hidden = !window.documentPictureInPicture;
+  barFloat.hidden = !window.documentPictureInPicture;
   say('Đang chia sẻ màn hình. Chuyển sang cửa sổ cần quét rồi bấm 📸 Quét.');
   float();
 }
@@ -221,13 +222,13 @@ async function float() {
   pip.document.body.style.cssText = 'margin:0;padding:6px;max-width:none';
   pip.document.body.append(bar);
   bar.classList.add('inpip');
-  $('barFloat').hidden = true;
+  barFloat.hidden = true;
   pip.addEventListener('keydown', esc);
   pip.addEventListener('pagehide', () => {
     pip = null;
     bar.classList.remove('inpip');
-    $('barFloat').hidden = !stream || !window.documentPictureInPicture;
-    document.body.append(bar, $('snipper'));
+    barFloat.hidden = !stream || !window.documentPictureInPicture;
+    document.body.append(bar, snipper);
   });
 }
 
@@ -238,8 +239,8 @@ function grab() {
   full.height = shot.height = video.videoHeight;
   full.getContext('2d').drawImage(video, 0, 0);
   sx.drawImage(full, 0, 0);
-  (pip ? pip.document.body : document.body).append($('snipper'));
-  $('snipper').hidden = false;
+  (pip ? pip.document.body : document.body).append(snipper);
+  snipper.hidden = false;
   bar.hidden = true;
   setZoom(null);
   resizePip(Math.min(screen.availWidth * .8, 1200), Math.min(screen.availHeight * .8, 800));
@@ -247,7 +248,7 @@ function grab() {
 
 // Xong hoặc hủy: thu nhỏ về hộp Quét/Dừng
 function closeSnip() {
-  $('snipper').hidden = true;
+  snipper.hidden = true;
   bar.hidden = !stream;
   resizePip(...SMALL);
 }
@@ -255,7 +256,7 @@ function closeSnip() {
 function endSession() {
   stream?.getTracks().forEach(t => t.stop());
   stream = video = null;
-  $('snipper').hidden = true; bar.hidden = true;
+  snipper.hidden = true; bar.hidden = true;
   pip?.close();
   focus();
   say(scanned ? 'Đã quét ' + scanned + ' trang. Bấm ☁️ Lưu Drive để lưu.' : 'Đã dừng chia sẻ màn hình.');
@@ -264,7 +265,7 @@ $('barScan').onclick = grab;
 $('barSave').onclick = async () => {
   if (!pages.length) return say('Chưa có trang nào để lưu.');
   await $('upload').onclick();
-  if (!pages.length) { scanned = 0; $('barInfo').textContent = 'Đã lưu ✔ Quét tiếp hoặc bấm Dừng.'; }
+  if (!pages.length) { scanned = 0; barInfo.textContent = 'Đã lưu ✔ Quét tiếp hoặc bấm Dừng.'; }
 };
 // Bỏ trang cuối: bấm hai lần để tránh bấm nhầm
 let undoTimer = 0;
@@ -283,7 +284,7 @@ $('barUndo').onclick = () => {
   say('Đã bỏ trang cuối.');
 };
 $('barStop').onclick = endSession;
-$('barFloat').onclick = float;
+barFloat.onclick = float;
 
 const at = e => {
   const r = shot.getBoundingClientRect();
@@ -316,7 +317,7 @@ shot.onpointerup = () => {
   say('Đã thêm trang ' + pages.length + '.');
 };
 $('snipCancel').onclick = closeSnip;
-const esc = e => { if (e.key === 'Escape' && !$('snipper').hidden) closeSnip(); };
+const esc = e => { if (e.key === 'Escape' && !snipper.hidden) closeSnip(); };
 addEventListener('keydown', esc);
 
 // null: vừa khung; số: tỉ lệ so với kích thước ảnh gốc
