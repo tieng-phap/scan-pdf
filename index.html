@@ -42,6 +42,9 @@ dialog{width:94%;max-width:1100px;background:var(--bg);color:var(--ink)}
 .busy #status:not(:empty){top:40%;bottom:auto}
 .busy #status:not(:empty)::before{content:"";display:inline-block;width:16px;height:16px;margin-right:10px;vertical-align:-3px;border:3px solid #fff5;border-top-color:#fff;border-radius:50%;animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
+#miniBar{position:fixed;right:12px;bottom:12px;z-index:22;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px;border-radius:12px;background:var(--card);color:var(--ink);box-shadow:0 4px 16px #0006;font-size:.8rem}
+#miniBar.inpip{position:static;box-shadow:none;border-radius:0}
+#miniBar button{width:auto;margin:0;padding:6px 10px;border:0;color:#fff;background:var(--b);font-size:.8rem;cursor:pointer}
 </style>
 </head>
 <body>
@@ -49,7 +52,7 @@ dialog{width:94%;max-width:1100px;background:var(--bg);color:var(--ink)}
 <p id="status" role="status"></p>
 <script>
 addEventListener('error', e => document.getElementById('status').textContent =
-  'Lỗi (bản v12): ' + (e.message || 'không tải được ' + (e.target.src || 'tài nguyên')), true);
+  'Lỗi (bản v13): ' + (e.message || 'không tải được ' + (e.target.src || 'tài nguyên')), true);
 </script>
 <div id="gate">
   <input id="pass" type="password" placeholder="Mật khẩu">
@@ -102,6 +105,12 @@ Hủy</button>
 <input id="search" type="search" placeholder="🔍 Tìm tên file">
 <ul id="files"></ul>
 </main>
+<div id="miniBar" hidden>
+  <span id="barInfo">Sẵn sàng</span>
+  <button id="barScan" style="--b:#0b7a6e">📸 Quét</button>
+  <button id="barStop" style="--b:#c0362c">⏹ Dừng</button>
+  <button id="barFloat" style="--b:#2563c9" title="Hiện nổi trên mọi cửa sổ">🪟 Nổi</button>
+</div>
 <div id="snipper" hidden>
   <p>Kéo chuột để chọn vùng cần chụp. Dùng nút phóng to để chọn chính xác hơn.</p>
   <div class="tools">
@@ -119,7 +128,7 @@ Hủy</button>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
-<script src="config.js?v=12"></script>
+<script src="config.js?v=13"></script>
 <script>
 const CFG = window.SCAN_CONFIG;
 const $ = id => document.getElementById(id);
@@ -303,6 +312,6 @@ const fileName = () => ($('name').value.trim() || 'scan-' + Date.now()) + '.pdf'
 $('download').onclick = () => pdf()?.save(fileName());
 
 </script>
-<script src="app.js?v=12"></script>
+<script src="app.js?v=13"></script>
 </body>
 </html>
