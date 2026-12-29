@@ -179,29 +179,86 @@ async function show(f, li, editable) {
   }
 }
 
-// Máy tính: chụp màn hình rồi kéo chọn vùng, giống Snipping Tool
-const shot = $('shot'), sx = shot.getContext('2d'), full = document.createElement('canvas');
-let start = null, end = null;
+// Máy tính: chia sẻ màn hình một lần, sau đó bấm Quét nhiều lần.
+// Hộp Quét/Dừng có thể tách nổi (Picture-in-Picture), mở rộng khi chọn vùng và thu nhỏ lại sau đó.
+const shot = $('shot'), sx = shot.getContext('2d'), full = document.createElement('canvas'), bar = $('miniBar');
+let start = null, end = null, stream = null, video = null, pip = null, scanned = 0;
+const SMALL = [380, 90];
+const setBar = () => $('barInfo').textContent = scanned ? 'Đã quét ' + scanned + ' trang' : 'Sẵn sàng';
+const resizePip = (w, h) => { try { pip?.resizeTo(w, h); } catch (e) {} };
 
 async function snip() {
-  let stream;
+  if (stream) return grab();
   try {
     stream = await navigator.mediaDevices.getDisplayMedia({video: true});
-    const video = Object.assign(document.createElement('video'), {srcObject: stream, muted: true});
-    await video.play();
-    await new Promise(r => setTimeout(r, 300));
-    full.width = shot.width = video.videoWidth;
-    full.height = shot.height = video.videoHeight;
-    full.getContext('2d').drawImage(video, 0, 0);
-    sx.drawImage(full, 0, 0);
-    $('snipper').hidden = false;
-    setZoom(null);
   } catch (e) {
-    say('Chưa chụp được màn hình.');
-  } finally {
-    stream?.getTracks().forEach(t => t.stop());
+    stream = null;
+    return say('Chưa chụp được màn hình.');
   }
+  video = Object.assign(document.createElement('video'), {srcObject: stream, muted: true});
+  await video.play();
+  stream.getVideoTracks()[0].onended = endSession;
+  scanned = 0; setBar();
+  bar.hidden = false;
+  $('barFloat').hidden = !window.documentPictureInPicture;
+  say('Đang chia sẻ màn hình. Chuyển sang cửa sổ cần quét rồi bấm 📸 Quét.');
+  float();
 }
+
+async function float() {
+  if (!window.documentPictureInPicture || pip) return;
+  try {
+    pip = await documentPictureInPicture.requestWindow({width: SMALL[0], height: SMALL[1]});
+  } catch (e) {
+    pip = null;
+    return say('Chưa tách nổi được. Hãy bấm nút 🪟 Nổi.');
+  }
+  document.querySelectorAll('style').forEach(st => pip.document.head.append(st.cloneNode(true)));
+  pip.document.body.style.cssText = 'margin:0;padding:6px;max-width:none';
+  pip.document.body.append(bar);
+  bar.classList.add('inpip');
+  $('barFloat').hidden = true;
+  pip.addEventListener('keydown', esc);
+  pip.addEventListener('pagehide', () => {
+    pip = null;
+    bar.classList.remove('inpip');
+    $('barFloat').hidden = !stream || !window.documentPictureInPicture;
+    document.body.append(bar, $('snipper'));
+  });
+}
+
+// Chụp khung hình hiện tại rồi mở rộng để chọn vùng
+function grab() {
+  if (!stream) return;
+  full.width = shot.width = video.videoWidth;
+  full.height = shot.height = video.videoHeight;
+  full.getContext('2d').drawImage(video, 0, 0);
+  sx.drawImage(full, 0, 0);
+  (pip ? pip.document.body : document.body).append($('snipper'));
+  $('snipper').hidden = false;
+  bar.hidden = true;
+  setZoom(null);
+  resizePip(Math.min(screen.availWidth * .8, 1200), Math.min(screen.availHeight * .8, 800));
+}
+
+// Xong hoặc hủy: thu nhỏ về hộp Quét/Dừng
+function closeSnip() {
+  $('snipper').hidden = true;
+  bar.hidden = !stream;
+  resizePip(...SMALL);
+}
+
+function endSession() {
+  stream?.getTracks().forEach(t => t.stop());
+  stream = video = null;
+  $('snipper').hidden = true; bar.hidden = true;
+  pip?.close();
+  focus();
+  say(scanned ? 'Đã quét ' + scanned + ' trang. Bấm ☁️ Lưu Drive để lưu.' : 'Đã dừng chia sẻ màn hình.');
+}
+$('barScan').onclick = grab;
+$('barStop').onclick = endSession;
+$('barFloat').onclick = float;
 
 const at = e => {
   const r = shot.getBoundingClientRect();
@@ -225,14 +282,17 @@ shot.onpointerup = () => {
   if (w < 20 || h < 20) return;
   src = Object.assign(document.createElement('canvas'), {width: w, height: h});
   src.getContext('2d').drawImage(full, x, y, w, h, 0, 0, w, h);
-  $('snipper').hidden = true;
-  reset();
   pts = [[0, 0], [w, 0], [w, h], [0, h]];
-  $('filter').value = 'color';
-  draw();
+  const mode = $('filter').value, c = scan(mode);
+  pages.push({data: c.toDataURL('image/jpeg', CFG.JPEG_QUALITY), w: c.width, h: c.height, src, pts: pts.map(q => [...q]), mode});
+  list();
+  scanned++; setBar();
+  closeSnip();
+  say('Đã thêm trang ' + pages.length + '.');
 };
-$('snipCancel').onclick = () => $('snipper').hidden = true;
-addEventListener('keydown', e => { if (e.key === 'Escape') $('snipper').hidden = true; });
+$('snipCancel').onclick = closeSnip;
+const esc = e => { if (e.key === 'Escape' && !$('snipper').hidden) closeSnip(); };
+addEventListener('keydown', esc);
 
 // null: vừa khung; số: tỉ lệ so với kích thước ảnh gốc
 let zoom = null;
