@@ -181,7 +181,9 @@ async function show(f, li, editable) {
 
 // Máy tính: chia sẻ màn hình một lần, sau đó bấm Quét nhiều lần.
 // Hộp Quét/Dừng có thể tách nổi (Picture-in-Picture), mở rộng khi chọn vùng và thu nhỏ lại sau đó.
-const shot = $('shot'), sx = shot.getContext('2d'), full = document.createElement('canvas'), bar = $('miniBar');
+// willReadFrequently: giữ ảnh trong RAM thay vì GPU, tránh treo khi dùng ở cửa sổ nổi
+const CPU = {willReadFrequently: true};
+const shot = $('shot'), sx = shot.getContext('2d', CPU), full = document.createElement('canvas'), bar = $('miniBar');
 let start = null, end = null, stream = null, video = null, pip = null, scanned = 0;
 const SMALL = [440, 110];
 const snipper = $('snipper'), barInfo = $('barInfo'), barFloat = $('barFloat');
@@ -190,6 +192,11 @@ const setBar = () => barInfo.textContent = counter();
 // Thông báo của ứng dụng cũng hiện trong hộp nổi, để không phải quay lại tab chính
 new MutationObserver(() => { if (stream) barInfo.textContent = $('status').textContent || counter(); })
   .observe($('status'), {childList: true, characterData: true, subtree: true});
+// Nếu lần trước trang bị treo khi bấm Quét thì từ nay chọn vùng ở tab chính, không phóng to cửa sổ nổi
+const store = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) { return null; } };
+if (store('scanBusy')) { store('scanBusy', ''); store('scanSafe', '1'); }
+const safe = !!store('scanSafe');
+addEventListener('pagehide', () => store('scanBusy', ''));
 const resizePip = (w, h) => { try { pip?.resizeTo(w, h); } catch (e) {} };
 
 async function snip() {
@@ -221,6 +228,7 @@ async function float() {
   document.querySelectorAll('style').forEach(st => pip.document.head.append(st.cloneNode(true)));
   pip.document.body.style.cssText = 'margin:0;padding:6px;max-width:none';
   pip.document.body.append(bar);
+  if (!safe) pip.document.body.append(snipper);
   bar.classList.add('inpip');
   barFloat.hidden = true;
   pip.addEventListener('keydown', esc);
@@ -233,24 +241,38 @@ async function float() {
 }
 
 // Chụp khung hình hiện tại rồi mở rộng để chọn vùng
-function grab() {
-  if (!stream) return;
-  full.width = shot.width = video.videoWidth;
-  full.height = shot.height = video.videoHeight;
-  full.getContext('2d').drawImage(video, 0, 0);
-  sx.drawImage(full, 0, 0);
-  (pip ? pip.document.body : document.body).append(snipper);
-  snipper.hidden = false;
-  bar.hidden = true;
-  setZoom(null);
-  resizePip(Math.min(screen.availWidth * .8, 1200), Math.min(screen.availHeight * .8, 800));
+let grabbing = false;
+async function grab() {
+  if (!stream || grabbing || !snipper.hidden) return;
+  grabbing = true;
+  store('scanBusy', '1');
+  setTimeout(() => store('scanBusy', ''), 2000); // trang bị treo thì dòng này không chạy
+  try {
+    if (safe && pip) focus(); // gọi ngay trong cú bấm để được phép chuyển về tab chính
+    const frame = await createImageBitmap(video);
+    if (!stream) return frame.close();
+    full.width = shot.width = frame.width;
+    full.height = shot.height = frame.height;
+    full.getContext('2d', CPU).drawImage(frame, 0, 0);
+    frame.close();
+    sx.drawImage(full, 0, 0);
+    setZoom(null);
+    snipper.hidden = false;
+    bar.hidden = true;
+    if (!safe) setTimeout(() => {
+      if (!snipper.hidden) resizePip(Math.round(Math.min(screen.availWidth * .8, 1200)), Math.round(Math.min(screen.availHeight * .8, 800)));
+    }, 50);
+  } catch (e) {
+    console.error(e);
+    say('Chưa chụp được khung hình. Hãy bấm Quét lại.');
+  } finally { grabbing = false; }
 }
 
 // Xong hoặc hủy: thu nhỏ về hộp Quét/Dừng
 function closeSnip() {
   snipper.hidden = true;
   bar.hidden = !stream;
-  resizePip(...SMALL);
+  if (!safe) resizePip(...SMALL);
 }
 
 function endSession() {
