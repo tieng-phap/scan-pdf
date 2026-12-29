@@ -183,8 +183,12 @@ async function show(f, li, editable) {
 // Hộp Quét/Dừng có thể tách nổi (Picture-in-Picture), mở rộng khi chọn vùng và thu nhỏ lại sau đó.
 const shot = $('shot'), sx = shot.getContext('2d'), full = document.createElement('canvas'), bar = $('miniBar');
 let start = null, end = null, stream = null, video = null, pip = null, scanned = 0;
-const SMALL = [380, 90];
-const setBar = () => $('barInfo').textContent = scanned ? 'Đã quét ' + scanned + ' trang' : 'Sẵn sàng';
+const SMALL = [440, 110];
+const counter = () => scanned ? 'Đã quét ' + scanned + ' trang' : 'Sẵn sàng';
+const setBar = () => $('barInfo').textContent = counter();
+// Thông báo của ứng dụng cũng hiện trong hộp nổi, để không phải quay lại tab chính
+new MutationObserver(() => { if (stream) $('barInfo').textContent = $('status').textContent || counter(); })
+  .observe($('status'), {childList: true, characterData: true, subtree: true});
 const resizePip = (w, h) => { try { pip?.resizeTo(w, h); } catch (e) {} };
 
 async function snip() {
@@ -257,6 +261,27 @@ function endSession() {
   say(scanned ? 'Đã quét ' + scanned + ' trang. Bấm ☁️ Lưu Drive để lưu.' : 'Đã dừng chia sẻ màn hình.');
 }
 $('barScan').onclick = grab;
+$('barSave').onclick = async () => {
+  if (!pages.length) return say('Chưa có trang nào để lưu.');
+  await $('upload').onclick();
+  if (!pages.length) { scanned = 0; $('barInfo').textContent = 'Đã lưu ✔ Quét tiếp hoặc bấm Dừng.'; }
+};
+// Bỏ trang cuối: bấm hai lần để tránh bấm nhầm
+let undoTimer = 0;
+const undoLabel = '↩ Bỏ trang cuối';
+$('barUndo').onclick = () => {
+  if (!pages.length) return say('Chưa có trang nào.');
+  if (!undoTimer) {
+    $('barUndo').textContent = '❓ Bấm lại để xóa';
+    undoTimer = setTimeout(() => { undoTimer = 0; $('barUndo').textContent = undoLabel; }, 3000);
+    return;
+  }
+  clearTimeout(undoTimer); undoTimer = 0;
+  $('barUndo').textContent = undoLabel;
+  pages.pop(); list();
+  scanned = Math.max(0, scanned - 1); setBar();
+  say('Đã bỏ trang cuối.');
+};
 $('barStop').onclick = endSession;
 $('barFloat').onclick = float;
 
@@ -313,7 +338,7 @@ if (desktop) {
 $('upload').onclick = () => {
   const added = pdf();
   if (!added) return;
-  run('Đang lưu…', async () => {
+  return run('Đang lưu…', async () => {
     let data = added.output('datauristring').split(',')[1];
     if (target) {
       const old = await api('get', {id: target.id});
