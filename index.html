@@ -11,7 +11,6 @@
 body{margin:0 auto;max-width:640px;padding:16px 16px calc(24px + env(safe-area-inset-bottom));background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
 h1{font-size:1.4rem;margin:0 0 12px}
 button,.pick,input,select{font:inherit;box-sizing:border-box;width:100%;padding:12px;margin:5px 0;border-radius:8px;border:1px solid var(--accent);background:var(--card);color:var(--ink);text-align:center}
-.main{display:block;background:var(--accent);color:#fff}
 canvas{display:block;max-width:100%;margin:8px auto;touch-action:none}
 #pages{display:flex;gap:8px;overflow-x:auto}
 #pages img{height:110px;border:1px solid var(--accent)}
@@ -37,7 +36,6 @@ dialog{width:94%;max-width:1100px;background:var(--bg);color:var(--ink)}
 .stage canvas{position:absolute;inset:0;margin:auto;max-width:100%;max-height:100%}
 #editor .tools{margin:8px 0 0}
 #pages img{cursor:pointer}
-.turn button{width:auto;padding:4px 12px;margin-right:6px}
 #status:not(:empty){position:fixed;z-index:30;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));max-width:420px;margin:auto;padding:14px 16px;border-radius:12px;background:#14302e;color:#fff;text-align:center;box-shadow:0 4px 16px #0006}
 .busy #status:not(:empty){top:40%;bottom:auto}
 .busy #status:not(:empty)::before{content:"";display:inline-block;width:16px;height:16px;margin-right:10px;vertical-align:-3px;border:3px solid #fff5;border-top-color:#fff;border-radius:50%;animation:spin .8s linear infinite}
@@ -46,20 +44,90 @@ dialog{width:94%;max-width:1100px;background:var(--bg);color:var(--ink)}
 #barInfo{flex-basis:100%;font-weight:600}
 #miniBar.inpip{position:static;box-shadow:none;border-radius:0}
 #miniBar button{width:auto;margin:0;padding:6px 10px;border:0;color:#fff;background:var(--b);font-size:.8rem;cursor:pointer}
+/* Đăng nhập */
+#gate{position:fixed;inset:0;z-index:10;display:grid;grid-template-columns:1fr 1fr;overflow:auto;background:var(--card)}
+.gateArt{display:grid;place-items:center;background:#0d3b37}
+.sheet{position:relative;width:min(46%,240px);aspect-ratio:1/1.35;padding:12% 9%;box-sizing:border-box;background:#f4f7f6;transform:rotate(-4deg);display:flex;flex-direction:column;gap:9%}
+.sheet span{height:5%;background:#c3d1ce}
+.sheet span:first-of-type{width:55%;height:8%;background:#14302e}
+.sheet span:last-of-type{width:70%}
+.sheet i{position:absolute;width:18px;height:18px;margin:-9px;border-radius:50%;background:#00c2a8;box-shadow:0 0 0 5px #00c2a840}
+.sheet i:nth-of-type(1){left:0;top:0}.sheet i:nth-of-type(2){left:100%;top:0}
+.sheet i:nth-of-type(3){left:100%;top:100%}.sheet i:nth-of-type(4){left:0;top:100%}
+.sheet::before{content:"";position:absolute;inset:0;border:2px solid #00c2a8}
+.gateForm{align-self:center;width:100%;max-width:400px;margin:auto;padding:32px 24px;box-sizing:border-box}
+.gateForm h1{font-size:2rem;line-height:1.2;margin:0 0 8px}
+.gateForm>p{margin:0 0 28px}
+.gateForm label{display:block;font-weight:600;margin-bottom:6px}
+.passRow{position:relative}
+.passRow input{margin:0;padding:14px 72px 14px 14px;text-align:left}
+.passRow input[aria-invalid=true]{border-color:#c0362c}
+#peek{position:absolute;right:4px;top:4px;bottom:4px;width:64px;margin:0;padding:0;border:0;background:none;font-size:.9rem;font-weight:600}
+.gateForm #loginError{min-height:1.5em;margin:8px 0;color:#b3261e;font-size:.95rem}
+#login{margin:0;padding:14px;border:0;background:#0b7a6e;color:#fff;font-weight:600;cursor:pointer}
+#login:hover{background:#096459}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid #2563c9;outline-offset:2px}
+@media(prefers-color-scheme:dark){.gateForm #loginError{color:#ff9c94}:focus-visible{outline-color:#8ab4ff}}
+@media(max-width:720px){#gate{grid-template-columns:1fr;grid-template-rows:34vh auto}.sheet{width:auto;height:70%;padding:22px 16px}.gateForm{align-self:start}}
+.top{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.top h1{margin:0}
+.top button{width:auto;margin:0;padding:6px 14px;font-size:.85rem}
+/* Sửa trang */
+.locked{overflow:hidden}
+.organizer{position:fixed;inset:0;z-index:21;display:flex;flex-direction:column;background:var(--bg);user-select:none;-webkit-user-select:none}
+.organizer header{display:flex;align-items:center;gap:12px;padding:12px 16px 0}
+.orgName{flex:1;min-width:0;margin:0;text-align:left;font-weight:600;overflow-wrap:anywhere}
+input.orgName{padding:9px 12px;user-select:text;-webkit-user-select:text}
+.orgInfo{font-size:.9rem;white-space:nowrap}
+.orgHint{margin:8px 16px;font-size:.85rem}
+.orgGrid{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));align-content:start;gap:12px;padding:6px 16px 16px}
+.orgCard{min-width:0;padding:8px;border-radius:8px;background:var(--card);box-sizing:border-box}
+.orgPic{aspect-ratio:1;display:grid;place-items:center;overflow:hidden;cursor:grab;-webkit-touch-callout:none}
+.orgPic>*{display:block;min-width:0;min-height:0;max-width:100%;max-height:100%;margin:0;box-shadow:0 0 0 1px #0003;transform:rotate(var(--turn,0deg));pointer-events:none;touch-action:auto}
+.orgPos{display:flex;align-items:center;gap:6px;margin:8px 0;font-size:.85rem;white-space:nowrap}
+.orgPos input{width:52px;margin:0;padding:4px;font-weight:600}
+.orgPos small{overflow:hidden;text-overflow:ellipsis}
+.orgBtns{display:flex;gap:4px}
+.orgBtns button{flex:1;min-width:0;min-height:40px;margin:0;padding:4px 0;border-color:color-mix(in srgb,var(--ink) 25%,transparent);cursor:pointer}
+.orgBtns .orgDel{border-color:#c0362c}
+.orgHole{opacity:.3;outline:2px dashed var(--accent)}
+.orgGhost{position:fixed;left:0;top:0;z-index:2;pointer-events:none;box-shadow:0 10px 30px #0006}
+.organizer footer{display:flex;gap:8px;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:var(--card)}
+.organizer footer button{width:auto;margin:0;padding:10px 14px;cursor:pointer}
+.orgCancel{margin-left:auto!important}
+.organizer .orgSave{border-color:#0b7a6e;background:#0b7a6e;color:#fff;font-weight:600}
+.orgZoom{position:absolute;inset:0;z-index:3;overflow:auto;padding:12px;background:var(--bg);text-align:center}
+.orgZoom button{position:sticky;top:0;z-index:1;width:auto}
+.orgZoom canvas{max-width:min(100%,1000px);touch-action:auto}
+@media(max-width:600px){.orgGrid{grid-template-columns:1fr 1fr}.organizer header{flex-wrap:wrap;gap:4px 12px}.orgName{flex-basis:100%}.organizer footer{display:grid;grid-template-columns:1fr 1fr}.organizer footer button{padding:10px 4px}.orgCancel{margin-left:0!important}}
 </style>
 </head>
 <body>
-<h1>Quét tài liệu</h1>
 <p id="status" role="status"></p>
 <script>
 addEventListener('error', e => document.getElementById('status').textContent =
-  'Lỗi (bản v18): ' + (e.message || 'không tải được ' + (e.target.src || 'tài nguyên')), true);
+  'Lỗi (bản v19): ' + (e.message || 'không tải được ' + (e.target.src || 'tài nguyên')), true);
 </script>
-<div id="gate">
-  <input id="pass" type="password" placeholder="Mật khẩu">
-  <button id="login" class="main">Vào ứng dụng</button>
-</div>
+<form id="gate" novalidate>
+  <div class="gateArt" aria-hidden="true">
+    <div class="sheet"><i></i><i></i><i></i><i></i><span></span><span></span><span></span><span></span><span></span></div>
+  </div>
+  <div class="gateForm">
+    <h1>Quét tài liệu</h1>
+    <p>Chụp giấy tờ, sắp xếp trang và lưu thành PDF trên Drive.</p>
+    <input type="text" name="username" value="quet-tai-lieu" autocomplete="username" hidden>
+    <label for="pass">Mật khẩu</label>
+    <div class="passRow">
+      <input id="pass" name="password" type="password" autocomplete="current-password" aria-describedby="loginError" autofocus>
+      <button id="peek" type="button" aria-pressed="false">Hiện</button>
+    </div>
+    <p id="loginError" role="alert"></p>
+    <button id="login" type="submit">Đăng nhập</button>
+  </div>
+</form>
 <main id="app" hidden>
+<header class="top"><h1>Quét tài liệu</h1><button id="logout">Đăng xuất</button></header>
 <p id="target"></p>
 <button id="cancel" hidden>Hủy bổ sung</button>
 
@@ -97,6 +165,7 @@ Hủy</button>
 
 <div id="pages"></div>
 <small id="count"></small>
+<button id="arrange" hidden>🗂 Đổi chỗ, xoay, xóa trang</button>
 <input id="name" placeholder="Tên file (không bắt buộc)">
 
 
@@ -134,7 +203,7 @@ Hủy</button>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
-<script src="config.js?v=18"></script>
+<script src="config.js?v=19"></script>
 <script>
 const CFG = window.SCAN_CONFIG;
 // Ghi nhớ phần tử đã tìm: khi hộp Quét chuyển sang cửa sổ nổi, document.getElementById không còn thấy nó
@@ -288,6 +357,7 @@ function threshold(d, w, h) {
 
 function list() {
   $('pages').replaceChildren(...pages.map((p, i) => Object.assign(new Image(), {src: p.data, alt: 'Trang đã quét', title: 'Bấm để sửa', onclick: () => edit(i)})));
+  $('arrange').hidden = !pages.length;
   $('count').textContent = pages.length ? pages.length + ' trang. Bấm vào trang để sửa.' : 'Chưa có trang nào. Hãy chụp trang đầu tiên.';
 }
 list();
@@ -320,6 +390,6 @@ const fileName = () => ($('name').value.trim() || 'scan-' + Date.now()) + '.pdf'
 $('download').onclick = () => pdf()?.save(fileName());
 
 </script>
-<script src="app.js?v=18"></script>
+<script src="app.js?v=19"></script>
 </body>
 </html>
