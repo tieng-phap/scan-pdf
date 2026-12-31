@@ -52,7 +52,7 @@ function row(f, index) {
   const actions = [
     ['👁 Xem', '#2563c9', () => run('Đang mở file…', () => show(f, li))],
     ['➕ Thêm', '#0b7a6e', () => { setTarget(f); scrollTo(0, 0); desktop ? snip() : $('cam').click(); }],
-    ['✏️ Sửa', '#b45309', () => run('Đang mở file…', () => show(f, li, true))],
+    ['✏️ Sửa', '#b45309', () => run('Đang mở file…', () => organizeFile(f))],
     ['📤 Gửi', '#8b3fc4', () => run('Đang chuẩn bị file để gửi…', () => prepareShare(f, li))],
     ['🗑 Xóa', '#c0362c', () => {
       if (confirm('Xóa "' + f.name + '"?')) run('Đang xóa…', async () => { await api('delete', {id: f.id}); setTarget(null); await refresh(); say('Đã chuyển vào thùng rác.'); });
@@ -92,6 +92,7 @@ async function prepareShare(f, li) {
   say('File đã sẵn sàng. Chọn cách gửi ngay dưới thẻ file.');
 }
 
+const bytes = data => Uint8Array.from(atob(data), c => c.charCodeAt(0));
 const plain = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
 function search() {
   for (const li of $('files').querySelectorAll('li'))
@@ -108,76 +109,276 @@ function setTarget(f) {
 }
 $('cancel').onclick = () => setTarget(null);
 
-async function show(f, li, editable) {
+async function show(f, li) {
   const {data} = await api('get', {id: f.id});
-  const doc = await pdfjsLib.getDocument({data: Uint8Array.from(atob(data), c => c.charCodeAt(0)), isEvalSupported: false}).promise;
+  const doc = await pdfjsLib.getDocument({data: bytes(data), isEvalSupported: false}).promise;
   document.querySelector('.viewer')?.remove();
   const box = Object.assign(document.createElement('section'), {className: 'viewer'});
   const close = Object.assign(document.createElement('button'), {textContent: '✖ Đóng', onclick: () => box.remove()});
   const sheets = Object.assign(document.createElement('div'), {className: 'sheets'});
   box.append(close, sheets);
-  const turns = [];
-  if (editable) {
-    const tools = Object.assign(document.createElement('div'), {className: 'bar'});
-    const rename = Object.assign(document.createElement('button'), {textContent: '🔤 Đổi tên', onclick: () => {
-      const name = prompt('Tên mới', f.name.replace(/\.pdf$/i, ''));
-      if (name?.trim()) run('Đang đổi tên…', async () => { await api('rename', {id: f.id, name: name.trim()}); setTarget(null); await refresh(); say('Đã đổi tên.'); });
-    }});
-    const save = Object.assign(document.createElement('button'), {textContent: '💾 Lưu xoay trang', onclick: () => {
-      if (!turns.some(t => t % 360)) return say('Chưa xoay trang nào.');
-      run('Đang lưu…', async () => {
-        const pdfDoc = await PDFLib.PDFDocument.load(data);
-        pdfDoc.getPages().forEach((p, i) => p.setRotation(PDFLib.degrees((p.getRotation().angle + (turns[i] || 0)) % 360)));
-        await api('save', {id: f.id, data: await pdfDoc.saveAsBase64()});
-        setTarget(null); await refresh(); say('Đã lưu.');
-      });
-    }});
-    rename.style.setProperty('--b', '#2563c9');
-    save.style.setProperty('--b', '#0b7a6e');
-    tools.append(rename, save);
-    box.prepend(tools);
-  }
   li.append(box);
   say('');
   for (let i = 1; i <= doc.numPages; i++) {
     const page = await doc.getPage(i);
     const canvas = document.createElement('canvas');
-    const render = () => {
-      const rotation = (page.rotate + (turns[i - 1] || 0)) % 360;
-      const scale = 1200 / page.getViewport({scale: 1, rotation}).width;
-      const viewport = page.getViewport({scale, rotation});
-      canvas.width = viewport.width; canvas.height = viewport.height;
-      return page.render({canvasContext: canvas.getContext('2d'), viewport}).promise;
-    };
-    sheets.append(Object.assign(document.createElement('p'), {textContent: 'Trang ' + i + ' / ' + doc.numPages}));
-    if (editable) {
-      const turn = Object.assign(document.createElement('div'), {className: 'turn'});
-      const button = Object.assign(document.createElement('button'), {textContent: '🔄 Xoay trang ' + i});
-      button.onclick = async () => {
-        button.disabled = true;
-        turns[i - 1] = (turns[i - 1] || 0) + 90;
-        await render();
-        button.disabled = false;
-      };
-      const remove = Object.assign(document.createElement('button'), {textContent: '🗑 Xóa trang ' + i});
-      remove.onclick = () => {
-        if (doc.numPages < 2) return say('File chỉ còn 1 trang. Hãy dùng nút Xóa trên thẻ file.');
-        if (!confirm('Xóa trang ' + i + ' của "' + f.name + '"?')) return;
-        run('Đang xóa trang…', async () => {
-          const pdfDoc = await PDFLib.PDFDocument.load(data);
-          pdfDoc.getPages().forEach((p, n) => p.setRotation(PDFLib.degrees((p.getRotation().angle + (turns[n] || 0)) % 360)));
-          pdfDoc.removePage(i - 1);
-          await api('save', {id: f.id, data: await pdfDoc.saveAsBase64()});
-          setTarget(null); await refresh(); say('Đã xóa trang ' + i + '.');
-        });
-      };
-      turn.append(button, remove);
-      sheets.append(turn);
-    }
-    sheets.append(canvas);
-    await render();
+    const viewport = page.getViewport({scale: 1200 / page.getViewport({scale: 1}).width});
+    canvas.width = viewport.width; canvas.height = viewport.height;
+    sheets.append(el('p', {textContent: 'Trang ' + i + ' / ' + doc.numPages}), canvas);
+    await page.render({canvasContext: canvas.getContext('2d'), viewport}).promise;
   }
 }
+
+// ===== Sửa trang: đổi chỗ, xoay, xóa bao nhiêu lần cũng được, chỉ lưu một lần khi bấm "Lưu và đóng" =====
+let organizer = null; // {dirty(), close()} khi màn hình sửa trang đang mở
+const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
+
+// thumb(n) trả về ảnh nhỏ của trang gốc n; big(n, turn) trả về ảnh lớn; onSave(order, name) nhận [{n, turn}, …]
+function organize({title, name, count, thumb, big, saveLabel, onSave, onClose}) {
+  let order = Array.from({length: count}, (_, n) => ({n, turn: 0}));
+  const first = JSON.stringify(order), past = [];
+  const nameBox = name === undefined ? null : el('input', {className: 'orgName', value: name, ariaLabel: 'Tên file', oninput: () => update()});
+  const info = el('span', {className: 'orgInfo'});
+  const undo = el('button', {textContent: '↩ Hoàn tác', onclick: () => { if (past.length) { order = JSON.parse(past.pop()); update(); } }});
+  const reset = el('button', {textContent: '⟲ Làm lại từ đầu', onclick: () => change(() => { order = JSON.parse(first); })});
+  const cancel = el('button', {textContent: '✖ Đóng', className: 'orgCancel', onclick: () => close()});
+  const save = el('button', {textContent: saveLabel, className: 'orgSave'});
+  const grid = el('div', {className: 'orgGrid'});
+  const box = el('section', {className: 'organizer', role: 'dialog', ariaLabel: title},
+    el('header', {}, nameBox || el('strong', {className: 'orgName', textContent: title}), info),
+    el('p', {className: 'orgHint', textContent: 'Kéo trang để đổi chỗ (điện thoại: nhấn giữ rồi kéo). Bấm vào trang để xem lớn. Chưa có gì được lưu cho đến khi bạn bấm nút lưu.'}),
+    grid, el('footer', {}, undo, reset, cancel, save));
+
+  const newName = () => nameBox ? nameBox.value.trim() : name;
+  const moved = () => JSON.stringify(order) !== first;
+  const dirty = () => moved() || (!!nameBox && newName() !== name);
+
+  function change(fn) {
+    const before = JSON.stringify(order);
+    fn();
+    if (JSON.stringify(order) !== before) past.push(before);
+    update();
+  }
+  const indexOf = n => order.findIndex(o => o.n === n);
+  const moveTo = (n, to) => change(() => {
+    const [item] = order.splice(indexOf(n), 1);
+    order.splice(Math.max(0, Math.min(order.length, to)), 0, item);
+  });
+
+  // Mỗi trang gốc có một thẻ, dùng lại suốt quá trình sửa
+  const cards = Array.from({length: count}, (_, n) => {
+    const pic = el('div', {className: 'orgPic', textContent: '…'});
+    const at = el('input', {type: 'number', min: 1, inputMode: 'numeric', title: 'Gõ vị trí mới rồi nhấn Enter', ariaLabel: 'Vị trí của trang',
+      onchange: () => { const to = parseInt(at.value, 10); to ? moveTo(n, to - 1) : update(); }});
+    const from = el('small');
+    const b = (text, label, fn, cls = '') => el('button', {textContent: text, title: label, ariaLabel: label, className: cls, onclick: fn});
+    const left = b('◀', 'Chuyển lên trước', () => moveTo(n, indexOf(n) - 1));
+    const right = b('▶', 'Chuyển ra sau', () => moveTo(n, indexOf(n) + 1));
+    const card = el('div', {className: 'orgCard'}, pic, el('div', {className: 'orgPos'}, 'Trang ', at, from),
+      el('div', {className: 'orgBtns'}, left,
+        b('🔄', 'Xoay 90°', () => change(() => { const o = order[indexOf(n)]; o.turn = (o.turn + 90) % 360; })),
+        b('🗑', 'Xóa trang này', () => {
+          if (order.length < 2) return say('Phải còn ít nhất 1 trang.');
+          change(() => { order.splice(indexOf(n), 1); });
+        }, 'orgDel'), right));
+    card.dataset.n = n;
+    return {card, pic, at, from, left, right};
+  });
+
+  function update() {
+    const want = order.map(o => cards[o.n].card);
+    if (want.length !== grid.children.length || want.some((c, i) => grid.children[i] !== c)) {
+      const top = grid.scrollTop; grid.replaceChildren(...want); grid.scrollTop = top;
+    }
+    order.forEach(({n, turn}, i) => {
+      const c = cards[n];
+      c.at.value = i + 1; c.at.max = order.length;
+      c.from.textContent = i === n ? '' : 'trang cũ ' + (n + 1);
+      c.left.disabled = !i; c.right.disabled = i === order.length - 1;
+      c.pic.style.setProperty('--turn', turn + 'deg');
+    });
+    const gone = count - order.length;
+    info.textContent = order.length + ' trang' + (gone ? ', sẽ xóa ' + gone : '') + (dirty() ? ' · Chưa lưu' : '');
+    undo.disabled = !past.length; reset.disabled = !moved(); save.disabled = !dirty() || !(newName() ?? 'x');
+  }
+
+  // ----- Kéo thả bằng chuột hoặc ngón tay -----
+  let press = null, hold = 0, dragged = false;
+  function lift() {
+    const {card, x, y} = press, r = card.getBoundingClientRect();
+    press.dx = x - r.left; press.dy = y - r.top;
+    press.ghost = card.cloneNode(true);
+    const from = card.querySelector('.orgPic').firstElementChild, copy = press.ghost.querySelector('canvas');
+    if (from && copy) copy.getContext('2d').drawImage(from, 0, 0); // canvas nhân bản bị trống nên vẽ lại
+    press.ghost.className = 'orgCard orgGhost';
+    press.ghost.style.width = r.width + 'px';
+    box.append(press.ghost);
+    card.classList.add('orgHole');
+    dragged = true;
+    follow(); requestAnimationFrame(autoScroll);
+  }
+  function follow() {
+    press.ghost.style.transform = 'translate(' + (press.x - press.dx) + 'px,' + (press.y - press.dy) + 'px) rotate(2deg)';
+    const over = document.elementFromPoint(press.x, press.y)?.closest('.orgCard');
+    if (!over || over === press.card || over.parentNode !== grid) return;
+    const all = [...grid.children];
+    all.indexOf(press.card) < all.indexOf(over) ? over.after(press.card) : over.before(press.card);
+  }
+  function autoScroll() {
+    if (!press?.ghost) return;
+    const r = grid.getBoundingClientRect(), edge = 70;
+    const step = press.y < r.top + edge ? -10 : press.y > r.bottom - edge ? 10 : 0;
+    if (step) { grid.scrollTop += step; follow(); }
+    requestAnimationFrame(autoScroll);
+  }
+  function drop(keep) {
+    clearTimeout(hold);
+    if (press?.ghost) {
+      press.ghost.remove(); press.card.classList.remove('orgHole');
+      const byN = new Map(order.map(o => [o.n, o])), result = [...grid.children].map(c => byN.get(+c.dataset.n));
+      keep ? change(() => { order = result; }) : update();
+    }
+    press = null;
+  }
+  grid.onpointerdown = e => {
+    const pic = e.target.closest('.orgPic');
+    dragged = false;
+    if (!pic || e.button || press) return;
+    press = {card: pic.parentNode, id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY};
+    if (e.pointerType === 'mouse') e.preventDefault();
+    else hold = setTimeout(() => { if (press) { lift(); navigator.vibrate?.(15); } }, 300);
+  };
+  const onMove = e => {
+    if (!press || e.pointerId !== press.id) return;
+    press.x = e.clientX; press.y = e.clientY;
+    if (press.ghost) return follow();
+    if (Math.hypot(press.x - press.x0, press.y - press.y0) < 7) return;
+    if (e.pointerType === 'mouse') lift(); else { clearTimeout(hold); press = null; } // đang cuộn trang
+  };
+  const onUp = e => { if (press && e.pointerId === press.id) drop(e.type === 'pointerup'); };
+  addEventListener('pointermove', onMove);
+  addEventListener('pointerup', onUp); addEventListener('pointercancel', onUp);
+  grid.addEventListener('touchmove', e => { if (press?.ghost) e.preventDefault(); }, {passive: false});
+  grid.oncontextmenu = e => { if (e.target.closest('.orgPic')) e.preventDefault(); };
+
+  // ----- Xem lớn -----
+  let zoomed = null;
+  grid.onclick = async e => {
+    const pic = e.target.closest('.orgPic');
+    if (!pic || dragged || zoomed) return;
+    const n = +pic.parentNode.dataset.n;
+    const mine = zoomed = el('div', {className: 'orgZoom', onclick: unzoom}, el('button', {textContent: '✖ Đóng xem lớn'}), el('p', {textContent: 'Đang mở trang…'}));
+    box.append(mine);
+    try { mine.lastChild.replaceWith(await big(n, order[indexOf(n)].turn)); }
+    catch (err) { console.error(err); mine.lastChild.textContent = 'Không mở được trang này.'; }
+  };
+  function unzoom() { zoomed?.remove(); zoomed = null; }
+
+  const onKey = e => { if (e.key === 'Escape') press ? drop(false) : zoomed ? unzoom() : close(); };
+  addEventListener('keydown', onKey);
+  function close(force) {
+    if (document.body.classList.contains('busy') && !force) return;
+    if (!force && dirty() && !confirm('Đóng mà không lưu? Mọi thay đổi sẽ mất.')) return;
+    clearTimeout(hold); press = null;
+    removeEventListener('pointermove', onMove);
+    removeEventListener('pointerup', onUp); removeEventListener('pointercancel', onUp);
+    removeEventListener('keydown', onKey);
+    box.remove(); document.body.classList.remove('locked');
+    organizer = null;
+    onClose?.();
+  }
+  save.onclick = () => {
+    const gone = count - order.length;
+    if (gone && !confirm('Lưu và xóa hẳn ' + gone + ' trang?')) return;
+    run('Đang lưu…', async () => {
+      const done = await onSave(order, newName(), moved());
+      close(true);
+      say(done);
+    });
+  };
+
+  organizer = {dirty, close};
+  document.body.append(box); document.body.classList.add('locked');
+  update();
+  (async () => {
+    for (let n = 0; n < count && box.isConnected; n++) {
+      try { cards[n].pic.replaceChildren(await thumb(n)); }
+      catch (err) { if (box.isConnected) { console.error(err); cards[n].pic.textContent = 'Không xem được'; } }
+    }
+  })();
+}
+
+// Sửa file đã lưu trên Drive
+async function organizeFile(f) {
+  const {data} = await api('get', {id: f.id});
+  const doc = await pdfjsLib.getDocument({data: bytes(data), isEvalSupported: false}).promise;
+  const draw = async (n, width, turn = 0) => {
+    const page = await doc.getPage(n + 1), rotation = (page.rotate + turn) % 360;
+    const viewport = page.getViewport({scale: width / page.getViewport({scale: 1, rotation}).width, rotation});
+    const canvas = el('canvas', {width: viewport.width, height: viewport.height});
+    await page.render({canvasContext: canvas.getContext('2d'), viewport}).promise;
+    return canvas;
+  };
+  const name = f.name.replace(/\.pdf$/i, '');
+  say('');
+  organize({
+    title: f.name, name, count: doc.numPages, saveLabel: '💾 Lưu và đóng',
+    thumb: n => draw(n, 320), big: (n, turn) => draw(n, 1400, turn), onClose: () => doc.destroy(),
+    onSave: async (order, newName, moved) => {
+      if (moved) {
+        const old = await PDFLib.PDFDocument.load(data), out = await PDFLib.PDFDocument.create();
+        (await out.copyPages(old, order.map(o => o.n))).forEach((p, i) => {
+          p.setRotation(PDFLib.degrees((p.getRotation().angle + order[i].turn) % 360));
+          out.addPage(p);
+        });
+        await api('save', {id: f.id, data: await out.saveAsBase64()});
+      }
+      if (newName !== name) await api('rename', {id: f.id, name: newName});
+      setTarget(null);
+      try { await refresh(); }
+      catch (err) { console.error(err); return 'Đã lưu, nhưng chưa tải lại được danh sách file.'; }
+      return 'Đã lưu tất cả thay đổi.';
+    }
+  });
+}
+
+// Sắp xếp các trang vừa quét, chưa lưu
+$('arrange').onclick = () => {
+  const before = [...pages];
+  const picture = async (p, turn) => {
+    const img = new Image(); img.src = p.data; await img.decode();
+    const side = turn % 180, c = el('canvas', {width: side ? p.h : p.w, height: side ? p.w : p.h}), x = c.getContext('2d');
+    x.translate(c.width / 2, c.height / 2); x.rotate(turn * Math.PI / 180); x.drawImage(img, -p.w / 2, -p.h / 2);
+    return c;
+  };
+  organize({
+    title: 'Các trang vừa quét', count: before.length, saveLabel: '✅ Áp dụng và đóng',
+    thumb: async n => Object.assign(new Image(), {src: before[n].data, draggable: false, alt: ''}),
+    big: (n, turn) => picture(before[n], turn),
+    onSave: async order => {
+      const added = pages.filter(p => !before.includes(p)), result = [];
+      for (const {n, turn} of order) {
+        const p = {...before[n]};
+        for (let t = 0; t < turn; t += 90) { // xoay cả ảnh gốc để vẫn sửa lại góc được
+          const c = el('canvas', {width: p.src.height, height: p.src.width}), x = c.getContext('2d');
+          x.translate(c.width, 0); x.rotate(Math.PI / 2); x.drawImage(p.src, 0, 0);
+          p.pts = [3, 0, 1, 2].map(i => [p.src.height - p.pts[i][1], p.pts[i][0]]);
+          p.src = c;
+        }
+        if (turn) {
+          const c = await picture(before[n], turn);
+          p.data = c.toDataURL('image/jpeg', CFG.JPEG_QUALITY); p.w = c.width; p.h = c.height;
+        }
+        result.push(p);
+      }
+      pages = [...result, ...added]; list();
+      return 'Đã cập nhật các trang. Bấm ☁️ Lưu Drive để lưu file.';
+    }
+  });
+};
+
+// Nhắc trước khi rời trang nếu còn thứ chưa lưu
+addEventListener('beforeunload', e => { if (pages.length || organizer?.dirty()) e.preventDefault(); });
 
 // Máy tính: chia sẻ màn hình một lần, sau đó bấm Quét nhiều lần.
 // Hộp Quét/Dừng có thể tách nổi (Picture-in-Picture), mở rộng khi chọn vùng và thu nhỏ lại sau đó.
@@ -421,9 +622,33 @@ $('upload').onclick = () => {
   });
 };
 
-$('login').onclick = () => run('Đang đăng nhập…', async () => {
+// ===== Đăng nhập =====
+const loginError = t => { $('loginError').textContent = t; $('pass').setAttribute('aria-invalid', t ? 'true' : 'false'); };
+$('gate').onsubmit = async e => {
+  e.preventDefault();
+  if ($('login').disabled) return;
+  if (!$('pass').value) { loginError('Hãy nhập mật khẩu.'); return $('pass').focus(); }
+  loginError('');
+  $('login').disabled = true; $('login').textContent = 'Đang đăng nhập…';
   password = $('pass').value;
-  await refresh();
-  $('gate').hidden = true; $('app').hidden = false; $('pass').value = '';
-  say('');
-});
+  try {
+    await refresh();
+    $('gate').hidden = true; $('app').hidden = false; $('pass').value = '';
+  } catch (err) {
+    console.error(err);
+    password = '';
+    loginError(err.name === 'TimeoutError' ? 'Quá 60 giây không nhận được phản hồi. Hãy thử lại hoặc đổi mạng.'
+      : err instanceof TypeError ? 'Không kết nối được máy chủ. Hãy kiểm tra mạng rồi thử lại.' : err.message);
+    $('pass').select();
+  }
+  $('login').disabled = false; $('login').textContent = 'Đăng nhập';
+};
+$('pass').oninput = () => loginError('');
+$('peek').onclick = () => {
+  const show = $('pass').type === 'password';
+  $('pass').type = show ? 'text' : 'password';
+  $('peek').textContent = show ? 'Ẩn' : 'Hiện';
+  $('peek').setAttribute('aria-pressed', show);
+};
+// Tải lại trang để xóa mật khẩu khỏi bộ nhớ; trình duyệt tự nhắc nếu còn trang chưa lưu
+$('logout').onclick = () => location.reload();
